@@ -93,6 +93,11 @@ public final class GoogleAiGeminiChatModelProvider implements ChatModelProviderF
                 .modelName(modelName)
                 .temperature(0.7);
 
+            org.slf4j.Logger httpLogger = ModelTrafficLog.httpLoggerOrNull();
+            if (httpLogger != null) {
+                builder.logRequests(true).logResponses(true).logger(httpLogger);
+            }
+
             return new ConfiguredChatModel(
                 builder.build(),
                 traceabilityProviderId(),

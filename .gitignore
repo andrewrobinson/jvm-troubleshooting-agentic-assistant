@@ -1,6 +1,7 @@
 # Java/Maven build artifacts
 target/
 .env
+jtroubleshoot.env
 jtroubleshoot-ai.env
 dependency-reduced-pom.xml
 
@@ -41,3 +42,6 @@ tests.txt
 # OS artifacts
 .DS_Store
 Thumbs.db
+
+# Claude Code local settings
+.claude/settings.local.json

@@ -16,9 +16,12 @@ import com.javaassistant.diagnostics.InputArtifact;
 import com.javaassistant.orchestration.DiagnosticAgentOrchestrator;
 import com.javaassistant.report.ReportBundleService;
 import com.javaassistant.ai.ConfiguredChatModel;
+import com.javaassistant.ai.LoggingChatModel;
+import com.javaassistant.ai.ModelTrafficLog;
 import com.javaassistant.ai.OCIChatModelProvider;
 import com.javaassistant.ai.ProviderSetupStatus;
 import com.javaassistant.report.UserConsoleReportRenderer;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -180,7 +183,61 @@ public class JVMTroubleshooter {
 
     private static ConfiguredChatModel createConfiguredChatModel(String providerId, String modelOverride) {
         ChatModelProviderFactory provider = ChatModelProviderRegistry.provider(providerId);
-        return provider.createChatModel(modelOverride);
+        boolean logExchanges = envFlag(MODEL_LOG_ENV_VAR);
+        boolean logHttp = envFlag(HTTP_LOG_ENV_VAR);
+        if (!logExchanges && !logHttp) {
+            return provider.createChatModel(modelOverride);
+        }
+
+        Path logFile = modelLogFile();
+        ModelTrafficLog log;
+        try {
+            log = ModelTrafficLog.open(logFile);
+        } catch (IOException exception) {
+            System.err.println("Could not open the model log " + logFile + ": " + exception.getMessage());
+            return provider.createChatModel(modelOverride);
+        }
+
+        ConfiguredChatModel configured;
+        if (logHttp) {
+            // Providers pick up the HTTP logger while they build their model.
+            ModelTrafficLog.setHttpTarget(log);
+        }
+        try {
+            configured = provider.createChatModel(modelOverride);
+        } catch (RuntimeException exception) {
+            log.close();
+            throw exception;
+        } finally {
+            ModelTrafficLog.setHttpTarget(null);
+        }
+
+        System.err.println("Logging model " + (logHttp ? "exchanges and HTTP traffic" : "exchanges") + " to " + log.file());
+        return new ConfiguredChatModel(
+            LoggingChatModel.wrap(configured.chatModel(), log, configured.providerLabel(), configured.modelName()),
+            configured.providerId(),
+            configured.providerLabel(),
+            configured.modelName(),
+            configured.modelFamily(),
+            configured.approximateContextWindowTokens()
+        );
+    }
+
+    static final String MODEL_LOG_ENV_VAR = "JTROUBLESHOOT_MODEL_LOG";
+    static final String HTTP_LOG_ENV_VAR = "JTROUBLESHOOT_HTTP_LOG";
+    static final String MODEL_LOG_FILE_ENV_VAR = "JTROUBLESHOOT_MODEL_LOG_FILE";
+    static final String DEFAULT_MODEL_LOG_FILE_NAME = "model-exchanges.log";
+
+    private static boolean envFlag(String key) {
+        return Boolean.parseBoolean(EnvConfig.getOrDefault(key, "false").strip());
+    }
+
+    /** JTROUBLESHOOT_MODEL_LOG_FILE, or model-exchanges.log in the report folder. */
+    static Path modelLogFile() {
+        String configuredFile = EnvConfig.get(MODEL_LOG_FILE_ENV_VAR);
+        return configuredFile != null && !configuredFile.isBlank()
+            ? Path.of(configuredFile.strip())
+            : ApplicationRuntimeSupport.resolveReportBundleDirectory().resolve(DEFAULT_MODEL_LOG_FILE_NAME);
     }
 
     private static DiagnosticAgentOrchestrator diagnosticAgentOrchestrator() {

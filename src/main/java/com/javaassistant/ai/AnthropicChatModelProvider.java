@@ -73,6 +73,11 @@ public final class AnthropicChatModelProvider implements ChatModelProviderFactor
                 builder.baseUrl(baseUrl);
             }
 
+            org.slf4j.Logger httpLogger = ModelTrafficLog.httpLoggerOrNull();
+            if (httpLogger != null) {
+                builder.logRequests(true).logResponses(true).logger(httpLogger);
+            }
+
             return new ConfiguredChatModel(
                 builder.build(),
                 traceabilityProviderId(),

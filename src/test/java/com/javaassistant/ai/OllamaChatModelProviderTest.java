@@ -33,9 +33,16 @@ class OllamaChatModelProviderTest {
 
             assertEquals(0.1d, ollamaParameters.temperature());
             assertEquals(700, ollamaParameters.maxOutputTokens());
+            assertEquals(Boolean.FALSE, ollamaParameters.think());
+            assertEquals(16384, ollamaParameters.numCtx());
         } finally {
             configured.closeQuietly();
         }
+    }
+
+    @Test
+    void requestTimeoutDefaultsToFiveMinutes() {
+        assertEquals(java.time.Duration.ofSeconds(300), OllamaChatModelProvider.resolveTimeout());
     }
 
     @Test

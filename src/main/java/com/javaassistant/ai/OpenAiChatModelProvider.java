@@ -84,6 +84,11 @@ public final class OpenAiChatModelProvider implements ChatModelProviderFactory {
                 builder.projectId(projectId);
             }
 
+            org.slf4j.Logger httpLogger = ModelTrafficLog.httpLoggerOrNull();
+            if (httpLogger != null) {
+                builder.logRequests(true).logResponses(true).logger(httpLogger);
+            }
+
             return new ConfiguredChatModel(
                 builder.build(),
                 traceabilityProviderId(),

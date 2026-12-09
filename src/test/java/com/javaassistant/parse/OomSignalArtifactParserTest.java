@@ -8,6 +8,7 @@ import com.javaassistant.diagnostics.ArtifactType;
 import com.javaassistant.diagnostics.InputArtifact;
 import com.javaassistant.ingest.ArtifactLoader;
 import java.nio.file.Path;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,8 @@ class OomSignalArtifactParserTest {
 
     @Test
     void parsesKernelOomKillIntoStructuredData() throws Exception {
-        var parsed = parser.parse(loader.load(Path.of("samples/kernel_oom_kill.log")));
+        // The sample's kernel timestamps (Mar 30 11:42:13) are US Pacific time, which is 18:42:13 UTC.
+        var parsed = new OomSignalArtifactParser(ZoneId.of("America/Los_Angeles")).parse(loader.load(Path.of("samples/kernel_oom_kill.log")));
 
         @SuppressWarnings("unchecked")
         Map<String, Object> summary = (Map<String, Object>) parsed.extractedData().get("summary");

@@ -336,6 +336,11 @@ public final class OpenAiCompatibleChatModelProvider implements ChatModelProvide
                 builder.customHeaders(customHeaders);
             }
 
+            org.slf4j.Logger httpLogger = ModelTrafficLog.httpLoggerOrNull();
+            if (httpLogger != null) {
+                builder.logRequests(true).logResponses(true).logger(httpLogger);
+            }
+
             return new ConfiguredChatModel(
                 builder.build(),
                 traceabilityProviderId(),
