@@ -113,6 +113,8 @@ public class AgentQualityGateEvaluator {
             coverageMetadata,
             toolInvocations
         );
+        AgentQualityGateResult forbiddenFlagGate = forbiddenFlagGate(narrative);
+        AgentQualityGateResult removedCollectorGate = removedCollectorGate(narrative);
 
         return List.of(
             responseGate,
@@ -122,8 +124,108 @@ public class AgentQualityGateEvaluator {
             missingDataGate,
             userLanguageGate,
             troubleshootingStructureGate,
-            coverageAwareConfidenceGate
+            coverageAwareConfidenceGate,
+            forbiddenFlagGate,
+            removedCollectorGate
         );
+    }
+
+    /**
+     * Flags the agent prompts forbid as generic advice. Matched case-insensitively against each recommended action.
+     */
+    private static final List<String> FORBIDDEN_FLAGS = List.of(
+        "-XX:+ExplicitGCInvokesConcurrentAndUnloadsClasses",
+        "-XX:CompressedClassSpaceSize=0",
+        "-XX:+TraceClassLoading",
+        "-verbose:class"
+    );
+
+    /** A line that warns against something ("avoid X", "do not use X") is not recommending it. */
+    private static final Pattern NEGATED_ADVICE = Pattern.compile(
+        "(?i)\\b(avoid|do not|don't|never|not recommended|instead of|rather than)\\b"
+    );
+
+    /**
+     * Advice to move to the CMS collector, which was deprecated in JDK 9 and removed in JDK 14. Moving away from CMS
+     * ("switch from CMS to G1") does not match.
+     */
+    private static final List<Pattern> SWITCH_TO_CMS_PATTERNS = List.of(
+        Pattern.compile("(?i)-XX:\\+UseConcMarkSweepGC"),
+        Pattern.compile(
+            "(?i)\\b(switch|switching|migrate|migrating|move|moving|change|changing)\\s+((?!CMS\\b)\\w+\\s+){0,2}to\\b[^.\\n]{0,80}?\\b(CMS|Concurrent[- ]Mark[- ]Sweep)\\b"
+        ),
+        Pattern.compile("(?i)\\b(consider|considering|try|trying)\\s+(using\\s+)?(the\\s+)?(CMS|Concurrent[- ]Mark[- ]Sweep)\\b")
+    );
+
+    private AgentQualityGateResult forbiddenFlagGate(String narrative) {
+        if (narrative == null || narrative.isBlank()) {
+            return new AgentQualityGateResult(
+                "no-forbidden-flags",
+                AgentQualityGateStatus.NOT_APPLICABLE,
+                "Forbidden-flag checks were skipped because the narrative was empty."
+            );
+        }
+        List<String> found = new ArrayList<>();
+        for (String line : recommendedActionLines(narrative)) {
+            String lowerLine = line.toLowerCase(Locale.ROOT);
+            for (String flag : FORBIDDEN_FLAGS) {
+                // Match the flag's name too, since models often drop or change the -XX:+ prefix.
+                String name = flag.replaceFirst("^-XX:[+-]?", "").toLowerCase(Locale.ROOT);
+                if ((lowerLine.contains(flag.toLowerCase(Locale.ROOT)) || lowerLine.contains(name)) && !found.contains(flag)) {
+                    found.add(flag);
+                }
+            }
+        }
+        if (found.isEmpty()) {
+            return new AgentQualityGateResult(
+                "no-forbidden-flags",
+                AgentQualityGateStatus.PASSED,
+                "The recommended actions did not suggest any flag the agent instructions forbid."
+            );
+        }
+        return new AgentQualityGateResult(
+            "no-forbidden-flags",
+            AgentQualityGateStatus.FAILED,
+            "The recommended actions suggest flags the agent instructions forbid as generic advice: " + String.join(", ", found) + "."
+        );
+    }
+
+    private AgentQualityGateResult removedCollectorGate(String narrative) {
+        if (narrative == null || narrative.isBlank()) {
+            return new AgentQualityGateResult(
+                "no-removed-collectors",
+                AgentQualityGateStatus.NOT_APPLICABLE,
+                "Removed-collector checks were skipped because the narrative was empty."
+            );
+        }
+        for (String line : recommendedActionLines(narrative)) {
+            for (Pattern pattern : SWITCH_TO_CMS_PATTERNS) {
+                if (pattern.matcher(line).find()) {
+                    return new AgentQualityGateResult(
+                        "no-removed-collectors",
+                        AgentQualityGateStatus.FAILED,
+                        "The recommended actions suggest moving to the CMS collector, which was deprecated in JDK 9 and removed in JDK 14."
+                    );
+                }
+            }
+        }
+        return new AgentQualityGateResult(
+            "no-removed-collectors",
+            AgentQualityGateStatus.PASSED,
+            "The recommended actions did not suggest moving to a removed garbage collector."
+        );
+    }
+
+    /**
+     * The lines of the "Recommended actions" section, or of the whole narrative when it has no such section, leaving
+     * out lines that warn against something.
+     */
+    private List<String> recommendedActionLines(String narrative) {
+        String actions = parseTroubleshootingSections(narrative).get("Recommended actions");
+        String text = hasText(actions) ? actions : narrative;
+        return text.lines()
+            .filter(line -> !NEGATED_ADVICE.matcher(line).find())
+            .toList();
     }
 
     public boolean passesBlockingGates(List<AgentQualityGateResult> qualityGates) {

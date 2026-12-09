@@ -404,4 +404,82 @@ class AgentQualityGateEvaluatorTest {
             2. Review recent allocation spikes.
             """;
     }
+
+    private static final String SECTIONS_BEFORE_ACTIONS = """
+        Summary: The heap stays nearly full after every full GC.
+        Key metrics: 19 full GCs; peak post-GC occupancy 99.9%.
+        Likely issues: Live data fills the heap.
+        """;
+
+    private com.javaassistant.diagnostics.AgentQualityGateResult gate(String gateId, String recommendedActions) {
+        List<com.javaassistant.diagnostics.AgentQualityGateResult> gates = evaluator.evaluate(
+            SECTIONS_BEFORE_ACTIONS + "Recommended actions:\n" + recommendedActions,
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            TEST_MODEL_EXECUTION
+        );
+        return gates.stream().filter(result -> result.gateId().equals(gateId)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void failsWhenARecommendedActionSuggestsAForbiddenFlag() {
+        var result = gate(
+            "no-forbidden-flags",
+            "1. Review class-loader churn.\n5. Consider using the -XX:+ExplicitGCInvokesConcurrentAndUnloadsClasses option.\n"
+        );
+
+        assertTrue(result.status() == AgentQualityGateStatus.FAILED, result.toString());
+        assertTrue(result.detail().contains("-XX:+ExplicitGCInvokesConcurrentAndUnloadsClasses"), result.detail());
+        assertTrue(!evaluator.passesBlockingGates(List.of(result)));
+    }
+
+    @Test
+    void catchesAForbiddenFlagWrittenWithoutItsPrefix() {
+        var result = gate("no-forbidden-flags", "1. Enable TraceClassLoading to see which classes load.\n");
+
+        assertTrue(result.status() == AgentQualityGateStatus.FAILED, result.toString());
+        assertTrue(result.detail().contains("-XX:+TraceClassLoading"), result.detail());
+    }
+
+    @Test
+    void passesWhenAForbiddenFlagIsOnlyWarnedAgainst() {
+        var result = gate("no-forbidden-flags", "1. Increase -Xmx.\n2. Avoid -XX:+ExplicitGCInvokesConcurrentAndUnloadsClasses as a generic fix.\n");
+
+        assertTrue(result.status() == AgentQualityGateStatus.PASSED, result.toString());
+    }
+
+    @Test
+    void passesWhenNoForbiddenFlagIsSuggested() {
+        var result = gate("no-forbidden-flags", "1. Take a class histogram with jcmd GC.class_histogram.\n2. Raise -Xmx if the live data is legitimate.\n");
+
+        assertTrue(result.status() == AgentQualityGateStatus.PASSED, result.toString());
+    }
+
+    @Test
+    void failsWhenARecommendedActionSuggestsSwitchingToCms() {
+        var result = gate(
+            "no-removed-collectors",
+            "6. Consider alternative collectors: if the issue persists, consider switching to a different garbage collector, such as ZGC or CMS.\n"
+        );
+
+        assertTrue(result.status() == AgentQualityGateStatus.FAILED, result.toString());
+        assertTrue(result.detail().contains("removed in JDK 14"), result.detail());
+    }
+
+    @Test
+    void failsWhenARecommendedActionEnablesCmsByFlag() {
+        var result = gate("no-removed-collectors", "1. Run with -XX:+UseConcMarkSweepGC.\n");
+
+        assertTrue(result.status() == AgentQualityGateStatus.FAILED, result.toString());
+    }
+
+    @Test
+    void passesWhenARecommendedActionMovesAwayFromCms() {
+        var result = gate("no-removed-collectors", "1. Switch from CMS to G1, since CMS was removed in JDK 14.\n");
+
+        assertTrue(result.status() == AgentQualityGateStatus.PASSED, result.toString());
+    }
 }
