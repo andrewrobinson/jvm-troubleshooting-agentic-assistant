@@ -19,8 +19,9 @@ public final class OllamaChatModelProvider implements ChatModelProviderFactory {
     static final int DEFAULT_TIMEOUT_SECONDS = 300;
     private static final double DEFAULT_TEMPERATURE = 0.2d;
     private static final double COMPACT_LOCAL_TEMPERATURE = 0.1d;
-    private static final int DEFAULT_MAX_OUTPUT_TOKENS = 1024;
-    private static final int COMPACT_LOCAL_MAX_OUTPUT_TOKENS = 700;
+    // A full four-section answer takes about 700 to 1,000 tokens; at 700, qwen3:8b was cut off mid-list.
+    private static final int DEFAULT_MAX_OUTPUT_TOKENS = 2048;
+    private static final int COMPACT_LOCAL_MAX_OUTPUT_TOKENS = 1536;
 
     private OllamaChatModelProvider() {
     }
@@ -91,7 +92,10 @@ public final class OllamaChatModelProvider implements ChatModelProviderFactory {
             modelName,
             modelFamily
         );
-        int maxOutputTokens = compactLocalModel ? COMPACT_LOCAL_MAX_OUTPUT_TOKENS : DEFAULT_MAX_OUTPUT_TOKENS;
+        int maxOutputTokens = EnvConfig.getIntOrDefault(
+            "OLLAMA_MAX_OUTPUT_TOKENS",
+            compactLocalModel ? COMPACT_LOCAL_MAX_OUTPUT_TOKENS : DEFAULT_MAX_OUTPUT_TOKENS
+        );
         double temperature = compactLocalModel ? COMPACT_LOCAL_TEMPERATURE : DEFAULT_TEMPERATURE;
 
         org.slf4j.Logger httpLogger = ModelTrafficLog.httpLoggerOrNull();

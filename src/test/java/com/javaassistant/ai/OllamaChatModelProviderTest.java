@@ -32,7 +32,7 @@ class OllamaChatModelProviderTest {
             OllamaChatRequestParameters ollamaParameters = assertInstanceOf(OllamaChatRequestParameters.class, requestParameters);
 
             assertEquals(0.1d, ollamaParameters.temperature());
-            assertEquals(700, ollamaParameters.maxOutputTokens());
+            assertEquals(1536, ollamaParameters.maxOutputTokens());
             assertEquals(Boolean.FALSE, ollamaParameters.think());
             assertEquals(16384, ollamaParameters.numCtx());
         } finally {
@@ -54,7 +54,7 @@ class OllamaChatModelProviderTest {
             OllamaChatRequestParameters ollamaParameters = assertInstanceOf(OllamaChatRequestParameters.class, requestParameters);
 
             assertEquals(0.2d, ollamaParameters.temperature());
-            assertEquals(1024, ollamaParameters.maxOutputTokens());
+            assertEquals(2048, ollamaParameters.maxOutputTokens());
         } finally {
             configured.closeQuietly();
         }
