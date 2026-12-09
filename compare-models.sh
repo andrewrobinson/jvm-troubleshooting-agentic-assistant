@@ -42,12 +42,12 @@ for model in $models; do
   SECONDS=0
   JTROUBLESHOOT_MODEL_LOG_FILE=$out/$name.log \
     ./bin/jtroubleshoot --model "$model" analyze "$artifact" > $out/$name.txt 2>&1
-  status=$?
+  exit_code=$?
   {
     echo
-    echo "== $model: ${SECONDS}s, exit $status =="
+    echo "== $model: ${SECONDS}s, exit $exit_code =="
     summarise_log $out/$name.log
-    grep -q 'analysis is unavailable' $out/$name.txt && echo "Answer held back: $(grep 'Why it was held back' $out/$name.txt | sed 's/^ *//')"
+    grep -q 'analysis is unavailable' $out/$name.txt && echo "Answer held back: $(grep 'Why it was held back' $out/$name.txt | sed 's/^ *Why it was held back: *//')"
   } >> $out/summary.txt
 done
 
