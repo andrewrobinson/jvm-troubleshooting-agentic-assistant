@@ -38,18 +38,6 @@ public class OomSignalArtifactParser implements ArtifactParser {
         Locale.ENGLISH
     );
 
-    /** Kernel log timestamps carry no time zone; they are read in this zone. */
-    private final ZoneId kernelLogZone;
-
-    public OomSignalArtifactParser() {
-        this(ZoneId.systemDefault());
-    }
-
-    /** For tests: reads kernel log timestamps in the given zone instead of the machine's. */
-    OomSignalArtifactParser(ZoneId kernelLogZone) {
-        this.kernelLogZone = kernelLogZone;
-    }
-
     @Override
     public ArtifactType supportedType() {
         return ArtifactType.OOM_SIGNAL;
@@ -413,7 +401,7 @@ public class OomSignalArtifactParser implements ArtifactParser {
         }
         try {
             LocalDateTime parsed = LocalDateTime.parse(inferredYear + " " + matcher.group(1), DateTimeFormatter.ofPattern("yyyy MMM d HH:mm:ss", Locale.ENGLISH));
-            return parsed.atZone(kernelLogZone).toInstant();
+            return parsed.atZone(ZoneId.systemDefault()).toInstant();
         } catch (DateTimeParseException ignored) {
             return null;
         }
