@@ -21,23 +21,19 @@ class OllamaChatModelProviderTest {
 
     @Test
     void compactLocalOllamaDefaultsCapOutputAndLowerTemperature() {
-        ConfiguredChatModel configured = OllamaChatModelProvider.INSTANCE.createChatModel("llama3.2");
+        ConfiguredChatModel configured = OllamaChatModelProvider.createChatModel("llama3.2", null);
 
-        try {
-            assertEquals("llama3.2", configured.modelName());
-            assertEquals("llama3", configured.modelFamily());
-            assertEquals(16384, configured.approximateContextWindowTokens());
+        assertEquals("llama3.2", configured.modelName());
+        assertEquals("llama3", configured.modelFamily());
+        assertEquals(16384, configured.approximateContextWindowTokens());
 
-            ChatRequestParameters requestParameters = configured.chatModel().defaultRequestParameters();
-            OllamaChatRequestParameters ollamaParameters = assertInstanceOf(OllamaChatRequestParameters.class, requestParameters);
+        ChatRequestParameters requestParameters = configured.chatModel().defaultRequestParameters();
+        OllamaChatRequestParameters ollamaParameters = assertInstanceOf(OllamaChatRequestParameters.class, requestParameters);
 
-            assertEquals(0.1d, ollamaParameters.temperature());
-            assertEquals(1536, ollamaParameters.maxOutputTokens());
-            assertEquals(Boolean.FALSE, ollamaParameters.think());
-            assertEquals(16384, ollamaParameters.numCtx());
-        } finally {
-            configured.closeQuietly();
-        }
+        assertEquals(0.1d, ollamaParameters.temperature());
+        assertEquals(1536, ollamaParameters.maxOutputTokens());
+        assertEquals(Boolean.FALSE, ollamaParameters.think());
+        assertEquals(16384, ollamaParameters.numCtx());
     }
 
     @Test
@@ -47,16 +43,12 @@ class OllamaChatModelProviderTest {
 
     @Test
     void largerOllamaModelsKeepTheStandardGenerationCap() {
-        ConfiguredChatModel configured = OllamaChatModelProvider.INSTANCE.createChatModel("qwen2.5:32b");
+        ConfiguredChatModel configured = OllamaChatModelProvider.createChatModel("qwen2.5:32b", null);
 
-        try {
-            ChatRequestParameters requestParameters = configured.chatModel().defaultRequestParameters();
-            OllamaChatRequestParameters ollamaParameters = assertInstanceOf(OllamaChatRequestParameters.class, requestParameters);
+        ChatRequestParameters requestParameters = configured.chatModel().defaultRequestParameters();
+        OllamaChatRequestParameters ollamaParameters = assertInstanceOf(OllamaChatRequestParameters.class, requestParameters);
 
-            assertEquals(0.2d, ollamaParameters.temperature());
-            assertEquals(2048, ollamaParameters.maxOutputTokens());
-        } finally {
-            configured.closeQuietly();
-        }
+        assertEquals(0.2d, ollamaParameters.temperature());
+        assertEquals(2048, ollamaParameters.maxOutputTokens());
     }
 }

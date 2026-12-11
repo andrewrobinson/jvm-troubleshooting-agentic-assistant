@@ -17,8 +17,6 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
-import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -64,15 +62,6 @@ public final class LoggingChatModel implements ChatModel, AutoCloseable {
         String modelLabel = providerLabel + " / " + modelName;
         log.write("\n" + now() + "  RUN STARTED  " + modelLabel + "\n");
         return new LoggingChatModel(delegate, log, modelLabel);
-    }
-
-    /** Opens logFile and wraps the model so that its exchanges are appended to it. */
-    public static LoggingChatModel wrap(ChatModel delegate, Path logFile, String providerLabel, String modelName) throws IOException {
-        return wrap(delegate, ModelTrafficLog.open(logFile), providerLabel, modelName);
-    }
-
-    public ChatModel delegate() {
-        return delegate;
     }
 
     /** Logs the output of a Java tool method at the moment it runs, before it is sent to the LLM. */
@@ -255,5 +244,4 @@ public final class LoggingChatModel implements ChatModel, AutoCloseable {
     private static long elapsedMillis(long startNanos) {
         return (System.nanoTime() - startNanos) / 1_000_000;
     }
-
 }

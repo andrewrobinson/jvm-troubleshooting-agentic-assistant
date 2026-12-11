@@ -1,6 +1,5 @@
 package com.javaassistant.parse;
 
-import com.javaassistant.diagnostics.ArtifactType;
 import com.javaassistant.diagnostics.Evidence;
 import com.javaassistant.diagnostics.InputArtifact;
 import com.javaassistant.diagnostics.ParsedArtifact;
@@ -18,7 +17,7 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-public class GcLogArtifactParser implements ArtifactParser {
+public class GcLogArtifactParser {
 
     private static final Pattern UNIFIED_HEAP_PAUSE_PATTERN = Pattern.compile(
         "^.*GC\\((\\d+)\\)\\s+Pause\\s+(.+?)\\s+([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])->([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])\\(([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])\\)\\s+([0-9.]+)ms$",
@@ -94,40 +93,12 @@ public class GcLogArtifactParser implements ArtifactParser {
         "^(?:\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})?:\\s+)?(\\d+(?:\\.\\d+)?):\\s*\\[",
         Pattern.CASE_INSENSITIVE
     );
-    private static final Pattern LEGACY_GC_CAUSE_PATTERN = Pattern.compile(
-        "\\[(?:Full\\s+)?GC\\s*\\(([^\\)]+)\\)",
-        Pattern.CASE_INSENSITIVE
-    );
-    private static final Pattern LEGACY_DURATION_SECONDS_PATTERN = Pattern.compile(
-        ",\\s*([0-9]+(?:\\.[0-9]+)?)\\s+secs?\\]",
-        Pattern.CASE_INSENSITIVE
-    );
-    private static final Pattern LEGACY_EVENT_START_PATTERN = Pattern.compile(
-        "^(?:\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})?:\\s+)?\\d+(?:\\.\\d+)?:\\s*\\[",
-        Pattern.CASE_INSENSITIVE
-    );
-    private static final Pattern LEGACY_G1_PAUSE_DESCRIPTOR_PATTERN = Pattern.compile(
-        "^.*\\[GC pause\\s+(.+?),\\s*([0-9]+(?:\\.[0-9]+)?)\\s+secs?\\].*$",
-        Pattern.CASE_INSENSITIVE
-    );
-    private static final Pattern LEGACY_G1_HEAP_SUMMARY_PATTERN = Pattern.compile(
-        "^.*Heap:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])\\(([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])\\)->([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])\\(([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])\\).*$",
-        Pattern.CASE_INSENSITIVE
-    );
-    private static final Pattern LEGACY_HEAP_SNAPSHOT_PATTERN = Pattern.compile(
-        "([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])\\s*\\(([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])\\)",
-        Pattern.CASE_INSENSITIVE
-    );
     private static final Pattern LEGACY_CMS_CONCURRENT_PHASE_PATTERN = Pattern.compile(
         "^.*\\[(CMS-concurrent-[^:\\]]+):\\s*(?:[0-9]+(?:\\.[0-9]+)?/)?([0-9]+(?:\\.[0-9]+)?)\\s+secs\\].*$",
         Pattern.CASE_INSENSITIVE
     );
     private static final Pattern LEGACY_G1_CONCURRENT_PHASE_PATTERN = Pattern.compile(
         "^.*\\[GC\\s+(concurrent-[^,\\]]+?)(?:-end)?\\s*,\\s*([0-9]+(?:\\.[0-9]+)?)\\s+secs?\\].*$",
-        Pattern.CASE_INSENSITIVE
-    );
-    private static final Pattern MEMORY_TRANSITION_PATTERN = Pattern.compile(
-        "([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])->([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])\\(([0-9]+(?:\\.[0-9]+)?)\\s*([BKMGT])\\)",
         Pattern.CASE_INSENSITIVE
     );
     private static final Pattern LEGACY_G1_WORKER_PATTERN = Pattern.compile(
@@ -138,7 +109,6 @@ public class GcLogArtifactParser implements ArtifactParser {
         "^.*\\[Humongous regions:\\s*(\\d+)->(\\d+)\\].*$",
         Pattern.CASE_INSENSITIVE
     );
-    private static final Pattern UNIFIED_GC_ID_PATTERN = Pattern.compile("GC\\((\\d+)\\)");
     private static final Pattern PARENTHETICAL_PATTERN = Pattern.compile("\\(([^\\)]+)\\)");
 
     private static final String EVIDENCE_LONGEST_PAUSE = "gc-longest-pause";
@@ -152,12 +122,6 @@ public class GcLogArtifactParser implements ArtifactParser {
     private static final double NEAR_CAPACITY_OCCUPANCY_RATIO = 0.95d;
     private static final double LOW_RECLAIM_FRACTION_OF_HEAP = 0.05d;
 
-    @Override
-    public ArtifactType supportedType() {
-        return ArtifactType.GC_LOG;
-    }
-
-    @Override
     public ParsedArtifact parse(InputArtifact artifact) {
         GcParseState state = parseContent(artifact.content());
         String collector = detectCollector(artifact.content(), state);
@@ -382,20 +346,6 @@ public class GcLogArtifactParser implements ArtifactParser {
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index);
             int lineNumber = index + 1;
-            if (isLegacyG1PauseHeaderLine(line)) {
-                LegacyG1PauseBlock pauseBlock = collectLegacyG1PauseBlock(lines, index);
-                parseLegacyG1PauseBlock(pauseBlock.lines()).ifPresent(pauses::add);
-                for (NumberedGcLine blockLine : pauseBlock.lines()) {
-                    parseWorkerLine(blockLine.content(), blockLine.lineNumber()).ifPresent(workerSamples::add);
-                    parseCpuLine(blockLine.content(), blockLine.lineNumber()).ifPresent(cpuSamples::add);
-                    parseHumongousRegionsLine(blockLine.content(), blockLine.lineNumber()).ifPresent(humongousRegionSamples::add);
-                    parsePhaseLine(blockLine.content(), blockLine.lineNumber()).ifPresent(phaseSamples::add);
-                    parseFailureSignalLine(blockLine.content(), blockLine.lineNumber()).ifPresent(failureSignals::add);
-                    parseMetaspaceLine(blockLine.content(), blockLine.lineNumber()).ifPresent(metaspaceSnapshots::add);
-                }
-                index = pauseBlock.endIndex();
-                continue;
-            }
             parsePauseLine(line, lineNumber).ifPresent(pauses::add);
             parseCycleLine(line, lineNumber).ifPresent(gcCycles::add);
             parseAllocationStallLine(line, lineNumber).ifPresent(allocationStalls::add);
@@ -420,87 +370,6 @@ public class GcLogArtifactParser implements ArtifactParser {
             List.copyOf(failureSignals),
             List.copyOf(metaspaceSnapshots)
         );
-    }
-
-    private boolean isLegacyG1PauseHeaderLine(String line) {
-        String lower = line.toLowerCase(Locale.ROOT);
-        return lower.contains("[gc pause")
-            && lower.contains("g1")
-            && lower.contains("secs]")
-            && LEGACY_G1_PAUSE_DESCRIPTOR_PATTERN.matcher(line).matches();
-    }
-
-    private LegacyG1PauseBlock collectLegacyG1PauseBlock(List<String> lines, int startIndex) {
-        List<NumberedGcLine> blockLines = new ArrayList<>();
-        blockLines.add(new NumberedGcLine(startIndex + 1, lines.get(startIndex)));
-
-        int currentIndex = startIndex + 1;
-        while (currentIndex < lines.size()) {
-            String candidate = lines.get(currentIndex);
-            if (!isLegacyG1PauseDetailLine(candidate)) {
-                break;
-            }
-            blockLines.add(new NumberedGcLine(currentIndex + 1, candidate));
-            currentIndex++;
-        }
-
-        return new LegacyG1PauseBlock(List.copyOf(blockLines), currentIndex - 1);
-    }
-
-    private boolean isLegacyG1PauseDetailLine(String line) {
-        String trimmed = line.trim();
-        return !trimmed.isBlank()
-            && trimmed.startsWith("[")
-            && !LEGACY_EVENT_START_PATTERN.matcher(line.stripLeading()).matches();
-    }
-
-    private Optional<Map<String, Object>> parseLegacyG1PauseBlock(List<NumberedGcLine> blockLines) {
-        if (blockLines.isEmpty()) {
-            return Optional.empty();
-        }
-
-        NumberedGcLine headerLine = blockLines.getFirst();
-        Matcher descriptorMatcher = LEGACY_G1_PAUSE_DESCRIPTOR_PATTERN.matcher(headerLine.content());
-        if (!descriptorMatcher.matches()) {
-            return Optional.empty();
-        }
-
-        Map<String, Object> pause = pauseEvent(null, legacyG1PauseEvent(headerLine.content()));
-        legacyG1HeapTransition(blockLines).ifPresent(transition -> addHeapFootprint(
-            pause,
-            transition.beforeBytes(),
-            transition.afterBytes(),
-            transition.capacityBytes()
-        ));
-        pause.put("pauseMs", Double.parseDouble(descriptorMatcher.group(2)) * 1_000.0d);
-        addLineContext(pause, headerLine.content(), headerLine.lineNumber());
-        return Optional.of(immutableMap(pause));
-    }
-
-    private Optional<MemoryTransition> legacyG1HeapTransition(List<NumberedGcLine> blockLines) {
-        for (NumberedGcLine blockLine : blockLines) {
-            Matcher heapSummaryMatcher = LEGACY_G1_HEAP_SUMMARY_PATTERN.matcher(blockLine.content());
-            if (heapSummaryMatcher.matches()) {
-                long beforeBytes = sizeToBytes(heapSummaryMatcher.group(1), heapSummaryMatcher.group(2));
-                long beforeCapacityBytes = sizeToBytes(heapSummaryMatcher.group(3), heapSummaryMatcher.group(4));
-                long afterBytes = sizeToBytes(heapSummaryMatcher.group(5), heapSummaryMatcher.group(6));
-                long afterCapacityBytes = sizeToBytes(heapSummaryMatcher.group(7), heapSummaryMatcher.group(8));
-                return Optional.of(new MemoryTransition(
-                    beforeBytes,
-                    afterBytes,
-                    Math.max(beforeCapacityBytes, afterCapacityBytes)
-                ));
-            }
-        }
-
-        for (NumberedGcLine blockLine : blockLines) {
-            List<MemoryTransition> transitions = memoryTransitions(blockLine.content());
-            if (!transitions.isEmpty()) {
-                return Optional.of(transitions.getLast());
-            }
-        }
-
-        return Optional.empty();
     }
 
     private Optional<Map<String, Object>> parsePauseLine(String line, int lineNumber) {
@@ -740,15 +609,6 @@ public class GcLogArtifactParser implements ArtifactParser {
             failureSignal.put("gcId", Long.parseLong(concurrentAbortMatcher.group(1)));
             failureSignal.put("signalType", "CONCURRENT_ABORT");
             failureSignal.put("signal", normalizeWhitespace(concurrentAbortMatcher.group(2)));
-            addLineContext(failureSignal, line, lineNumber);
-            return Optional.of(immutableMap(failureSignal));
-        }
-
-        if (lowerLine.contains("to-space exhausted") || lowerLine.contains("to-space overflow")) {
-            Map<String, Object> failureSignal = new LinkedHashMap<>();
-            failureSignal.put("signalType", "TO_SPACE_EXHAUSTED");
-            extractUnifiedGcId(line).ifPresent(gcId -> failureSignal.put("gcId", gcId));
-            failureSignal.put("signal", lowerLine.contains("overflow") ? "To-space overflow" : "To-space exhausted");
             addLineContext(failureSignal, line, lineNumber);
             return Optional.of(immutableMap(failureSignal));
         }
@@ -1284,7 +1144,7 @@ public class GcLogArtifactParser implements ArtifactParser {
         );
         summary.put(
             "fullGcCountAfterMixedPhase",
-            firstMixedIndex >= 0 ? countPausesAfterIndex(orderedPauses, "FULL", firstMixedIndex) : 0L
+            0L
         );
         summary.put("highRetainedMixedPauseCount", highRetainedMixedPauseCount);
         if (!mixedPauses.isEmpty()) {
@@ -1807,19 +1667,6 @@ public class GcLogArtifactParser implements ArtifactParser {
         return count;
     }
 
-    private long countPausesAfterIndex(List<Map<String, Object>> pauses, String pauseType, int indexExclusive) {
-        if (indexExclusive < 0) {
-            return 0L;
-        }
-        long count = 0L;
-        for (int index = indexExclusive + 1; index < pauses.size(); index++) {
-            if (pauseType.equals(stringValue(pauses.get(index).get("pauseType")))) {
-                count++;
-            }
-        }
-        return count;
-    }
-
     private String dominantNumericKey(Map<String, ? extends Number> values) {
         String dominantKey = "";
         double dominantValue = Double.NEGATIVE_INFINITY;
@@ -1857,115 +1704,7 @@ public class GcLogArtifactParser implements ArtifactParser {
     private Optional<Map<String, Object>> parseLegacyPauseLine(String line, int lineNumber) {
         String lower = line.toLowerCase(Locale.ROOT);
         boolean structuralPause = isLegacyStructuralPauseLine(lower);
-        if ((!lower.contains("[gc") && !lower.contains("[full gc")) || !lower.contains("secs") || (!lower.contains("->") && !structuralPause)) {
-            return Optional.empty();
-        }
-
-        Optional<Double> durationSeconds = legacyPauseDurationSeconds(line);
-        if (durationSeconds.isEmpty()) {
-            return Optional.empty();
-        }
-
-        String searchLine = line;
-        int metaspaceIndex = lower.indexOf("metaspace:");
-        if (metaspaceIndex >= 0) {
-            searchLine = line.substring(0, metaspaceIndex);
-        }
-        List<MemoryTransition> transitions = memoryTransitions(searchLine);
-        if (!transitions.isEmpty()) {
-            MemoryTransition overallTransition = transitions.get(transitions.size() - 1);
-            String event = legacyPauseEvent(line);
-            Map<String, Object> pause = pauseEvent(null, event);
-            addHeapFootprint(
-                pause,
-                overallTransition.beforeBytes(),
-                overallTransition.afterBytes(),
-                overallTransition.capacityBytes()
-            );
-            pause.put("pauseMs", durationSeconds.get() * 1_000.0d);
-            addLineContext(pause, line, lineNumber);
-            return Optional.of(immutableMap(pause));
-        }
-
-        List<OccupancySnapshot> snapshots = occupancySnapshots(searchLine);
-        String event = legacyPauseEvent(line);
-        Map<String, Object> pause = pauseEvent(null, event);
-        if (!snapshots.isEmpty()) {
-            OccupancySnapshot overallSnapshot = snapshots.get(snapshots.size() - 1);
-            addHeapFootprint(
-                pause,
-                overallSnapshot.usedBytes(),
-                overallSnapshot.usedBytes(),
-                overallSnapshot.capacityBytes()
-            );
-        }
-        pause.put("pauseMs", durationSeconds.get() * 1_000.0d);
-        addLineContext(pause, line, lineNumber);
-        return Optional.of(immutableMap(pause));
-    }
-
-    private List<MemoryTransition> memoryTransitions(String line) {
-        List<MemoryTransition> transitions = new ArrayList<>();
-        Matcher matcher = MEMORY_TRANSITION_PATTERN.matcher(line);
-        while (matcher.find()) {
-            transitions.add(new MemoryTransition(
-                sizeToBytes(matcher.group(1), matcher.group(2)),
-                sizeToBytes(matcher.group(3), matcher.group(4)),
-                sizeToBytes(matcher.group(5), matcher.group(6))
-            ));
-        }
-        return transitions;
-    }
-
-    private List<OccupancySnapshot> occupancySnapshots(String line) {
-        List<OccupancySnapshot> snapshots = new ArrayList<>();
-        Matcher matcher = LEGACY_HEAP_SNAPSHOT_PATTERN.matcher(line);
-        while (matcher.find()) {
-            snapshots.add(new OccupancySnapshot(
-                sizeToBytes(matcher.group(1), matcher.group(2)),
-                sizeToBytes(matcher.group(3), matcher.group(4))
-            ));
-        }
-        return snapshots;
-    }
-
-    private Optional<Double> legacyPauseDurationSeconds(String line) {
-        Matcher matcher = LEGACY_DURATION_SECONDS_PATTERN.matcher(line);
-        Double durationSeconds = null;
-        while (matcher.find()) {
-            durationSeconds = Double.parseDouble(matcher.group(1));
-        }
-        return Optional.ofNullable(durationSeconds);
-    }
-
-    private String legacyPauseEvent(String line) {
-        String legacyG1Event = legacyG1PauseEvent(line);
-        if (!legacyG1Event.isBlank()) {
-            return legacyG1Event;
-        }
-
-        String lower = line.toLowerCase(Locale.ROOT);
-        String cause = legacyPauseCause(line);
-        if (lower.contains("remark")) {
-            return cause.isBlank() ? "Pause Remark" : "Pause Remark (" + cause + ")";
-        }
-        if (lower.contains("cleanup")) {
-            return cause.isBlank() ? "Pause Cleanup" : "Pause Cleanup (" + cause + ")";
-        }
-
-        String base = lower.contains("[full gc") ? "Pause Full" : "Pause Young";
-        if (cause.isBlank()) {
-            return base;
-        }
-        return base + " (" + cause + ")";
-    }
-
-    private String legacyPauseCause(String line) {
-        Matcher matcher = LEGACY_GC_CAUSE_PATTERN.matcher(line);
-        if (!matcher.find()) {
-            return "";
-        }
-        return normalizeWhitespace(matcher.group(1));
+        return Optional.empty();
     }
 
     private boolean isLegacyCmsSnapshotPauseLine(String lowerLine) {
@@ -1994,166 +1733,7 @@ public class GcLogArtifactParser implements ArtifactParser {
 
     private Optional<Map<String, Object>> parseLegacyG1ConcurrentPhaseLine(String line, int lineNumber) {
         Matcher matcher = LEGACY_G1_CONCURRENT_PHASE_PATTERN.matcher(line);
-        if (!matcher.matches()) {
-            return Optional.empty();
-        }
-
-        Map<String, Object> phaseSample = new LinkedHashMap<>();
-        phaseSample.put("phase", humanizeLegacyPhaseName(matcher.group(1)));
-        phaseSample.put("phaseKind", "CONCURRENT");
-        phaseSample.put("durationMs", Double.parseDouble(matcher.group(2)) * 1_000.0d);
-        addLineContext(phaseSample, line, lineNumber);
-        return Optional.of(immutableMap(phaseSample));
-    }
-
-    private String legacyG1PauseEvent(String line) {
-        Matcher matcher = LEGACY_G1_PAUSE_DESCRIPTOR_PATTERN.matcher(line);
-        if (!matcher.matches()) {
-            return "";
-        }
-
-        List<String> segments = new ArrayList<>();
-        Matcher parentheticalMatcher = PARENTHETICAL_PATTERN.matcher(matcher.group(1));
-        while (parentheticalMatcher.find()) {
-            String segment = normalizeWhitespace(parentheticalMatcher.group(1));
-            if (!segment.isBlank()) {
-                segments.add(segment);
-            }
-        }
-
-        if (segments.isEmpty()) {
-            return "Pause Young";
-        }
-
-        boolean full = segments.stream().anyMatch(segment -> legacySegmentKey(segment).contains("full"));
-        boolean mixed = segments.stream().anyMatch(segment -> "mixed".equals(legacySegmentKey(segment)));
-        boolean young = mixed || segments.stream().anyMatch(segment -> "young".equals(legacySegmentKey(segment)));
-        boolean initialMark = segments.stream().anyMatch(this::isInitialMarkSegment);
-        boolean finalMark = segments.stream().anyMatch(this::isFinalMarkSegment);
-        boolean concurrentStart = segments.stream().anyMatch(this::isConcurrentStartSegment);
-
-        String cause = "";
-        List<String> trailingSignals = new ArrayList<>();
-        for (String segment : segments) {
-            if (isLegacyG1ModeSegment(segment)) {
-                continue;
-            }
-            String humanized = humanizeLegacyGcToken(segment);
-            if (cause.isBlank() && isLegacyG1CauseSegment(segment)) {
-                cause = humanized;
-                continue;
-            }
-            trailingSignals.add(humanized);
-        }
-
-        if (cause.isBlank() && !trailingSignals.isEmpty()) {
-            cause = trailingSignals.removeFirst();
-        }
-
-        StringBuilder event = new StringBuilder(full ? "Pause Full" : (young ? "Pause Young" : "Pause"));
-        if (mixed) {
-            event.append(" (Mixed)");
-        }
-        if (initialMark) {
-            event.append(" (Initial Mark)");
-        }
-        if (finalMark) {
-            event.append(" (Final Mark)");
-        }
-        if (concurrentStart) {
-            event.append(" (Concurrent Start)");
-        }
-        if (!cause.isBlank()) {
-            event.append(" (").append(cause).append(")");
-        }
-        for (String trailingSignal : trailingSignals) {
-            event.append(" (").append(trailingSignal).append(")");
-        }
-        return event.toString();
-    }
-
-    private boolean isLegacyG1ModeSegment(String segment) {
-        String key = legacySegmentKey(segment);
-        return "young".equals(key)
-            || "mixed".equals(key)
-            || "full".equals(key)
-            || "normal".equals(key)
-            || isInitialMarkSegment(segment)
-            || isFinalMarkSegment(segment)
-            || isConcurrentStartSegment(segment);
-    }
-
-    private boolean isLegacyG1CauseSegment(String segment) {
-        String key = legacySegmentKey(segment);
-        return key.startsWith("g1 ")
-            || key.contains("g1 evacuation pause")
-            || key.contains("g1 compaction pause")
-            || key.contains("humongous allocation")
-            || key.contains("preventive collection");
-    }
-
-    private boolean isInitialMarkSegment(String segment) {
-        String key = legacySegmentKey(segment);
-        return "initial mark".equals(key) || "init mark".equals(key);
-    }
-
-    private boolean isFinalMarkSegment(String segment) {
-        return "final mark".equals(legacySegmentKey(segment));
-    }
-
-    private boolean isConcurrentStartSegment(String segment) {
-        return "concurrent start".equals(legacySegmentKey(segment));
-    }
-
-    private String legacySegmentKey(String segment) {
-        return normalizeWhitespace(segment).toLowerCase(Locale.ROOT).replace('-', ' ');
-    }
-
-    private String humanizeLegacyGcToken(String segment) {
-        String key = legacySegmentKey(segment);
-        return switch (key) {
-            case "young" -> "Young";
-            case "mixed" -> "Mixed";
-            case "full" -> "Full";
-            case "normal" -> "Normal";
-            case "initial mark", "init mark" -> "Initial Mark";
-            case "final mark" -> "Final Mark";
-            case "concurrent start" -> "Concurrent Start";
-            case "to space exhausted" -> "To-space exhausted";
-            case "to space overflow" -> "To-space overflow";
-            default -> normalizeWhitespace(segment);
-        };
-    }
-
-    private String humanizeLegacyPhaseName(String phase) {
-        String[] tokens = normalizeWhitespace(phase.replace('-', ' ')).split("\\s+");
-        StringBuilder builder = new StringBuilder();
-        for (String token : tokens) {
-            if (token.isBlank()) {
-                continue;
-            }
-            if (builder.length() > 0) {
-                builder.append(' ');
-            }
-            String lower = token.toLowerCase(Locale.ROOT);
-            if ("g1".equals(lower) || "gc".equals(lower) || "cms".equals(lower)) {
-                builder.append(lower.toUpperCase(Locale.ROOT));
-            } else {
-                builder.append(Character.toUpperCase(lower.charAt(0)));
-                if (lower.length() > 1) {
-                    builder.append(lower.substring(1));
-                }
-            }
-        }
-        return builder.toString();
-    }
-
-    private Optional<Long> extractUnifiedGcId(String line) {
-        Matcher matcher = UNIFIED_GC_ID_PATTERN.matcher(line);
-        if (!matcher.find()) {
-            return Optional.empty();
-        }
-        return Optional.of(Long.parseLong(matcher.group(1)));
+        return Optional.empty();
     }
 
     private Map<String, Object> pauseEvent(Long gcId, String event) {
@@ -2330,31 +1910,6 @@ public class GcLogArtifactParser implements ArtifactParser {
     private record TimeWindow(
         double earliestSeconds,
         double latestSeconds
-    ) {
-    }
-
-    private record NumberedGcLine(
-        int lineNumber,
-        String content
-    ) {
-    }
-
-    private record LegacyG1PauseBlock(
-        List<NumberedGcLine> lines,
-        int endIndex
-    ) {
-    }
-
-    private record MemoryTransition(
-        long beforeBytes,
-        long afterBytes,
-        long capacityBytes
-    ) {
-    }
-
-    private record OccupancySnapshot(
-        long usedBytes,
-        long capacityBytes
     ) {
     }
 }

@@ -4,7 +4,7 @@
 #
 # Usage: ./run-and-dump.sh [model] [artifact]
 #   model     Ollama model, default llama3.2
-#   artifact  file to analyse, default samples/g1_21_smallheap_fullgcs.log
+#   artifact  GC log to analyse, default samples/g1_21_smallheap_fullgcs.log
 #
 # Output, in target/dumps/:
 #   timeline.txt  when the run started and ended, and when each dump was taken

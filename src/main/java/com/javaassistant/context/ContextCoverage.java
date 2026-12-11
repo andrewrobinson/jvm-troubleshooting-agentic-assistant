@@ -16,16 +16,6 @@ public record ContextCoverage(
     boolean additionalContextAvailable
 ) {
 
-    public ContextCoverage(
-        List<String> omittedStructuredBlocks,
-        List<String> omittedRawSlices,
-        List<String> parseGaps,
-        List<String> truncationMarkers,
-        boolean additionalContextAvailable
-    ) {
-        this(null, omittedStructuredBlocks, omittedRawSlices, parseGaps, truncationMarkers, additionalContextAvailable);
-    }
-
     public ContextCoverage {
         omittedStructuredBlocks = immutableList(omittedStructuredBlocks);
         omittedRawSlices = immutableList(omittedRawSlices);

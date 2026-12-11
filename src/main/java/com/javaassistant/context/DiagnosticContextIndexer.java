@@ -1,8 +1,6 @@
 package com.javaassistant.context;
 
 import com.javaassistant.ai.ModelProfileSupport;
-import com.javaassistant.diagnostics.ArtifactMetadata;
-import com.javaassistant.diagnostics.ArtifactType;
 import com.javaassistant.diagnostics.Evidence;
 import com.javaassistant.diagnostics.InputArtifact;
 import com.javaassistant.diagnostics.ParsedArtifact;
@@ -32,13 +30,10 @@ public class DiagnosticContextIndexer {
     private static final int GC_EVENT_PADDING_LINES = 3;
     private static final int GC_FAILURE_CLUSTER_WINDOW_LINES = 48;
     private static final int GC_TAIL_SLICE_LINES = 24;
-    private static final int GC_INCIDENT_FALLBACK_MIN_SLICES = 3;
     private static final int RAW_CHUNK_LINES = 24;
-    private static final int BROAD_RAW_CHUNK_TARGET = 5;
     private static final int SMALL_TEXT_ARTIFACT_MAX_CHARS = 16000;
     private static final int SMALL_TEXT_ARTIFACT_MAX_LINES = 160;
     private static final int SMALL_TEXT_ARTIFACT_SLICE_CHAR_LIMIT = 16000;
-    private static final String EXTERNAL_BINARY_JFR = "external-binary-jfr";
     private static final Set<String> INTERNAL_ONLY_EXTRACTED_DATA_KEYS = Set.of(
         "eventTypeDetails",
         "incidentWindows",
@@ -71,43 +66,11 @@ public class DiagnosticContextIndexer {
         "humongousRegionSamples",
         "failureSignals"
     );
-    private static final List<String> JFR_PRIORITY_KEYS = List.of(
-        "summary",
-        "coverage",
-        "incidentWindowSummary",
-        "chronologyHighlights",
-        "observedEventTypes",
-        "topEventTypes",
-        "declaredEventTypes",
-        "lockSummary",
-        "gcSummary",
-        "monitorWaitSummary",
-        "threadParkSummary",
-        "ioSummary",
-        "exceptionSummary",
-        "safepointSummary",
-        "classLoadingSummary",
-        "codeCacheSummary",
-        "cpuLoadSummary",
-        "allocationSummary",
-        "allocationFieldSummary",
-        "allocationHotspotSummary",
-        "oldObjectSummary",
-        "oldObjectFieldSummary",
-        "executionSummary",
-        "overallHotspotSummary",
-        "executionHotspotSummary",
-        "runtimeHotspotSummary"
-    );
 
     private final StartingContextBudget budget;
 
-    public DiagnosticContextIndexer() {
-        this(StartingContextBudget.defaultBudget());
-    }
-
     public DiagnosticContextIndexer(StartingContextBudget budget) {
-        this.budget = budget != null ? budget : StartingContextBudget.defaultBudget();
+        this.budget = budget;
     }
 
     public IndexedArtifactDiagnosticContext index(InputArtifact inputArtifact, ParsedArtifact parsedArtifact) {
@@ -201,9 +164,6 @@ public class DiagnosticContextIndexer {
         if (inputArtifact == null || rawLines.isEmpty()) {
             return false;
         }
-        if (inputArtifact.type() != ArtifactType.THREAD_DUMP && inputArtifact.type() != ArtifactType.GC_LOG) {
-            return false;
-        }
 
         int contentLength = inputArtifact.content() != null ? inputArtifact.content().length() : 0;
         if (contentLength <= 0 || contentLength > SMALL_TEXT_ARTIFACT_MAX_CHARS) {
@@ -227,9 +187,7 @@ public class DiagnosticContextIndexer {
         addScalarFacts(facts, "summary", parsedArtifact.extractedData().get("summary"), 12);
         addScalarFacts(facts, "coverage", parsedArtifact.extractedData().get("coverage"), 10);
         addScalarFacts(facts, "totals", parsedArtifact.extractedData().get("totals"), 10);
-        if (parsedArtifact.type() == ArtifactType.GC_LOG) {
-            addGcStructuredFacts(facts, parsedArtifact.extractedData());
-        }
+        addGcStructuredFacts(facts, parsedArtifact.extractedData());
         if (facts.isEmpty()) {
             for (Map.Entry<String, Object> entry : parsedArtifact.extractedData().entrySet()) {
                 if (entry.getValue() != null && DiagnosticContextRenderSupport.isScalar(entry.getValue())) {
@@ -396,12 +354,7 @@ public class DiagnosticContextIndexer {
         Map<String, Object> sourceData = contextExtractedData(parsedArtifact);
         LinkedHashMap<String, Object> ordered = new LinkedHashMap<>();
         appendPreferredKeys(ordered, sourceData, COMMON_PRIORITY_KEYS);
-        if (parsedArtifact.type() == ArtifactType.GC_LOG) {
-            appendPreferredKeys(ordered, sourceData, GC_PRIORITY_KEYS);
-        }
-        if (parsedArtifact.type() == ArtifactType.JFR) {
-            appendPreferredKeys(ordered, sourceData, JFR_PRIORITY_KEYS);
-        }
+        appendPreferredKeys(ordered, sourceData, GC_PRIORITY_KEYS);
         for (Map.Entry<String, Object> entry : sourceData.entrySet()) {
             if (INTERNAL_ONLY_EXTRACTED_DATA_KEYS.contains(entry.getKey())) {
                 continue;
@@ -415,25 +368,7 @@ public class DiagnosticContextIndexer {
         if (parsedArtifact == null || parsedArtifact.extractedData().isEmpty()) {
             return Map.of();
         }
-        if (parsedArtifact.type() != ArtifactType.PMAP) {
-            return parsedArtifact.extractedData();
-        }
-
-        LinkedHashMap<String, Object> sanitized = new LinkedHashMap<>(parsedArtifact.extractedData());
-        Object headerValue = sanitized.get("header");
-        if (headerValue instanceof Map<?, ?> header) {
-            LinkedHashMap<String, Object> sanitizedHeader = new LinkedHashMap<>();
-            Object pidValue = header.get("pid");
-            if (pidValue != null) {
-                sanitizedHeader.put("pid", pidValue);
-            }
-            if (sanitizedHeader.isEmpty()) {
-                sanitized.remove("header");
-            } else {
-                sanitized.put("header", Map.copyOf(sanitizedHeader));
-            }
-        }
-        return Collections.unmodifiableMap(new LinkedHashMap<>(sanitized));
+        return parsedArtifact.extractedData();
     }
 
     private void appendPreferredKeys(Map<String, Object> target, Map<String, Object> source, List<String> keys) {
@@ -466,10 +401,6 @@ public class DiagnosticContextIndexer {
 
     private List<String> rawLines(InputArtifact inputArtifact) {
         if (inputArtifact == null || inputArtifact.content() == null || inputArtifact.content().isBlank()) {
-            return List.of();
-        }
-        String representation = representation(inputArtifact.metadata());
-        if (inputArtifact.type() == ArtifactType.JFR || EXTERNAL_BINARY_JFR.equals(representation)) {
             return List.of();
         }
         return DiagnosticContextRenderSupport.lines(inputArtifact.content());
@@ -513,66 +444,12 @@ public class DiagnosticContextIndexer {
             return Map.of();
         }
         LinkedHashMap<String, IndexedArtifactDiagnosticContext.LineRange> sections = new LinkedHashMap<>();
-        if (inputArtifact != null && inputArtifact.type() == ArtifactType.CONTAINER_MEMORY) {
-            String activeSection = null;
-            int sectionStart = -1;
-            for (int index = 0; index < rawLines.size(); index++) {
-                String line = rawLines.get(index).trim();
-                if (line.startsWith("[") && line.endsWith("]") && line.length() > 2) {
-                    if (activeSection != null) {
-                        sections.put(activeSection, new IndexedArtifactDiagnosticContext.LineRange(sectionStart + 1, index));
-                    }
-                    activeSection = line.substring(1, line.length() - 1);
-                    sectionStart = index;
-                }
-            }
-            if (activeSection != null) {
-                sections.put(activeSection, new IndexedArtifactDiagnosticContext.LineRange(sectionStart + 1, rawLines.size()));
-            }
-        }
 
-        if (inputArtifact != null && inputArtifact.type() == ArtifactType.THREAD_DUMP) {
-            for (int index = 0; index < rawLines.size(); index++) {
-                String line = rawLines.get(index);
-                if (line.startsWith("\"")) {
-                    int closingQuote = line.indexOf('"', 1);
-                    if (closingQuote > 1) {
-                        String threadName = line.substring(1, closingQuote);
-                        sections.putIfAbsent(
-                            "thread:" + threadName.toLowerCase(Locale.ROOT),
-                            new IndexedArtifactDiagnosticContext.LineRange(index + 1, Math.min(rawLines.size(), index + 10))
-                        );
-                    }
-                }
-            }
-        }
         return Map.copyOf(sections);
     }
 
     private List<ContextSlice> allSlices(InputArtifact inputArtifact, ParsedArtifact parsedArtifact, List<String> rawLines) {
-        if (inputArtifact != null && inputArtifact.type() == ArtifactType.JFR) {
-            return jfrSlices(parsedArtifact);
-        }
         return rawSlices(inputArtifact, parsedArtifact, rawLines);
-    }
-
-    private List<ContextSlice> jfrSlices(ParsedArtifact parsedArtifact) {
-        if (parsedArtifact == null || parsedArtifact.extractedData().isEmpty()) {
-            return List.of();
-        }
-        Map<String, Object> ordered = orderedExtractedData(parsedArtifact);
-        List<ContextSlice> slices = new ArrayList<>();
-        for (Map.Entry<String, Object> entry : ordered.entrySet()) {
-            slices.add(new ContextSlice(
-                entry.getKey(),
-                "derived",
-                humanLabel(entry.getKey()),
-                DiagnosticContextRenderSupport.renderFullValue(entry.getValue()),
-                "extractedData." + entry.getKey(),
-                false
-            ));
-        }
-        return List.copyOf(slices);
     }
 
     private List<ContextSlice> rawSlices(InputArtifact inputArtifact, ParsedArtifact parsedArtifact, List<String> rawLines) {
@@ -583,16 +460,7 @@ public class DiagnosticContextIndexer {
         Set<String> addedIds = new LinkedHashSet<>();
         Set<String> addedLocations = new LinkedHashSet<>();
         List<ContextSlice> rawChunks = rawChunkSlices(inputArtifact, rawLines);
-        if (inputArtifact != null && inputArtifact.type() == ArtifactType.GC_LOG) {
-            addGcIncidentSlices(inputArtifact, parsedArtifact, rawLines, slices, addedIds, addedLocations);
-            if (slices.size() < GC_INCIDENT_FALLBACK_MIN_SLICES) {
-                addEvidenceWindowSlices(inputArtifact, parsedArtifact, rawLines, slices, addedIds, addedLocations);
-                addBroadRawChunkSlices(rawChunks, slices, addedIds, addedLocations);
-            }
-        } else {
-            addBroadRawChunkSlices(rawChunks, slices, addedIds, addedLocations);
-            addEvidenceWindowSlices(inputArtifact, parsedArtifact, rawLines, slices, addedIds, addedLocations);
-        }
+        addGcIncidentSlices(inputArtifact, parsedArtifact, rawLines, slices, addedIds, addedLocations);
         for (ContextSlice chunk : rawChunks) {
             addSliceIfAbsent(slices, addedIds, addedLocations, chunk);
         }
@@ -790,44 +658,10 @@ public class DiagnosticContextIndexer {
         );
     }
 
-    private void addEvidenceWindowSlices(
-        InputArtifact inputArtifact,
-        ParsedArtifact parsedArtifact,
-        List<String> rawLines,
-        List<ContextSlice> slices,
-        Set<String> addedIds,
-        Set<String> addedLocations
-    ) {
-        if (parsedArtifact == null) {
-            return;
-        }
-        parsedArtifact.evidence().stream()
-            .filter(evidence -> !evidence.lineNumbers().isEmpty())
-            .sorted((left, right) -> Integer.compare(left.lineNumbers().getFirst(), right.lineNumbers().getFirst()))
-            .forEach(evidence -> {
-                int minimumStartLine = inputArtifact != null && inputArtifact.type() == ArtifactType.PMAP && rawLines.size() > 1
-                    ? 2
-                    : 1;
-                int start = Math.max(minimumStartLine, evidence.lineNumbers().getFirst() - RAW_WINDOW_RADIUS);
-                int end = Math.min(rawLines.size(), evidence.lineNumbers().getLast() + RAW_WINDOW_RADIUS);
-                ContextSlice slice = buildRawLineSlice(
-                    inputArtifact,
-                    evidence.id(),
-                    evidence.label(),
-                    rawLines,
-                    start,
-                    end
-                );
-                addSliceIfAbsent(slices, addedIds, addedLocations, slice);
-            });
-    }
-
     private List<ContextSlice> rawChunkSlices(InputArtifact inputArtifact, List<String> rawLines) {
         List<ContextSlice> slices = new ArrayList<>();
         int chunkIndex = 1;
-        int firstStartLine = inputArtifact != null && inputArtifact.type() == ArtifactType.PMAP && rawLines.size() > 1
-            ? 2
-            : 1;
+        int firstStartLine = 1;
         for (int startLine = firstStartLine; startLine <= rawLines.size(); startLine += RAW_CHUNK_LINES) {
             int endLine = Math.min(rawLines.size(), startLine + RAW_CHUNK_LINES - 1);
             slices.add(buildRawLineSlice(
@@ -841,51 +675,6 @@ public class DiagnosticContextIndexer {
             chunkIndex++;
         }
         return List.copyOf(slices);
-    }
-
-    private void addBroadRawChunkSlices(
-        List<ContextSlice> rawChunks,
-        List<ContextSlice> slices,
-        Set<String> addedIds,
-        Set<String> addedLocations
-    ) {
-        if (rawChunks.isEmpty()) {
-            return;
-        }
-        if (rawChunks.size() <= BROAD_RAW_CHUNK_TARGET) {
-            for (ContextSlice rawChunk : rawChunks) {
-                addSliceIfAbsent(slices, addedIds, addedLocations, rawChunk);
-            }
-            return;
-        }
-        LinkedHashSet<Integer> anchorIndexes = new LinkedHashSet<>();
-        anchorIndexes.add(0);
-        anchorIndexes.add(rawChunks.size() - 1);
-        if (rawChunks.size() > 2) {
-            anchorIndexes.add(rawChunks.size() / 2);
-        }
-        for (int anchorIndex : evenlySpacedIndexes(rawChunks.size(), BROAD_RAW_CHUNK_TARGET)) {
-            anchorIndexes.add(anchorIndex);
-        }
-        for (int anchorIndex : anchorIndexes) {
-            addSliceIfAbsent(slices, addedIds, addedLocations, rawChunks.get(anchorIndex));
-        }
-    }
-
-    private List<Integer> evenlySpacedIndexes(int size, int targetCount) {
-        LinkedHashSet<Integer> indexes = new LinkedHashSet<>();
-        if (size <= 0 || targetCount <= 0) {
-            return List.of();
-        }
-        if (targetCount == 1) {
-            indexes.add(0);
-        } else {
-            for (int position = 0; position < targetCount; position++) {
-                int index = (int) Math.round((double) position * (double) (size - 1) / (double) (targetCount - 1));
-                indexes.add(Math.max(0, Math.min(size - 1, index)));
-            }
-        }
-        return List.copyOf(indexes);
     }
 
     private void addSliceIfAbsent(List<ContextSlice> slices, Set<String> addedIds, Set<String> addedLocations, ContextSlice slice) {
@@ -1456,12 +1245,6 @@ public class DiagnosticContextIndexer {
         return inputArtifact != null && inputArtifact.metadata() != null ? inputArtifact.metadata().sourcePath() : null;
     }
 
-    private String representation(ArtifactMetadata metadata) {
-        return metadata != null && metadata.attributes() != null
-            ? metadata.attributes().get("contentRepresentation")
-            : null;
-    }
-
     public record StartingContextBudget(
         int maxHighlights,
         int maxStructuredSlices,
@@ -1470,10 +1253,6 @@ public class DiagnosticContextIndexer {
         int maxRepresentativeSliceChars
     ) {
         private static final int DEFAULT_CONTEXT_WINDOW_TOKENS = 8192;
-
-        public static StartingContextBudget defaultBudget() {
-            return forApproximateContextWindowTokens(null);
-        }
 
         public static StartingContextBudget forModel(
             String providerId,

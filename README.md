@@ -1,84 +1,41 @@
-# jtroubleshoot
+# jtroubleshoot (slim)
 
-`jtroubleshoot` is an AI-assisted CLI for JVM troubleshooting from diagnostic artifacts.
+Analyzes one G1 GC log with an LLM running in Ollama. This branch keeps only what is needed to analyze
+`samples/g1_21_smallheap_fullgcs.log`. The full version is on `main`.
 
-It supports analysis of:
+## How it works
 
-- GC logs
-- JFR recordings
-- thread dumps
-- `hs_err` logs
-- Native Memory Tracking (NMT)
-- heap histograms
-- `pmap` output
-- container memory snapshots / cgroup data
-- OOM / restart signals
+1. Java parses the log, applies its rules and builds the prompt.
+2. One LangChain4j agent (`GCLogAgent`) gets the prompt. The LLM can call two tools, `fetchGcContext` and `computeGcView`.
+3. The LLM writes its interpretation.
+4. Java's quality gates decide whether the answer is shown or held back.
+
+`DiagnosticAgentOrchestrator.analyze` runs these steps in order.
 
 ## Requirements
 
-- Java 25+
-- Maven 3.8+
-- AI provider configuration (default: Ollama + `llama3.2`)
+- Java 25 and Maven 3.8+
+- [Ollama](https://ollama.com), with the model pulled: `ollama pull llama3.2`
 
 ## Build and run
 
 ```bash
-mvn clean package
-./bin/jtroubleshoot help
-```
-
-If `java` is older than 25, set `JAVA_HOME` to a Java 25 installation.
-
-## AI setup
-
-`config.json` stores default provider/model. `jtroubleshoot.env` stores provider credentials/settings.
-
-Useful commands:
-
-```bash
-./bin/jtroubleshoot provider list
-./bin/jtroubleshoot config show
-./bin/jtroubleshoot config set provider ollama
-./bin/jtroubleshoot config set model llama3.2
-./bin/jtroubleshoot status
-```
-
-## Usage
-
-Main command:
-
-```bash
-./bin/jtroubleshoot analyze <artifact-or-dir> [more inputs...]
-```
-
-`analyze` auto-routes to single analysis, compare, trend analysis, or correlation based on inputs.
-
-Examples:
-
-```bash
+mvn -q package -DskipTests
 ./bin/jtroubleshoot analyze samples/g1_21_smallheap_fullgcs.log
-./bin/jtroubleshoot analyze samples/single_process_data
-./bin/jtroubleshoot analyze baseline-gc.log current-gc.log
-./bin/jtroubleshoot correlate gc.log nmt.txt pmap.txt
+./bin/jtroubleshoot --model qwen3:8b analyze samples/g1_21_smallheap_fullgcs.log
 ```
 
-Use `--type <type>` when auto-detection needs help. Types: `GC_LOG`, `JFR`, `THREAD_DUMP`, `HS_ERR_LOG`, `NMT`, `HEAP_HISTOGRAM`, `PMAP`, `CONTAINER_MEMORY`, `OOM_SIGNAL`.
+The default model is `llama3.2`, or `OLLAMA_MODEL_NAME` if it is set. An answer that is shown is also saved as
+`report.json` in `target/analysis-reports/`.
 
-## Interactive shell
+Settings go in `jtroubleshoot.env`; see `jtroubleshoot.env.example`.
 
-```bash
-./bin/jtroubleshoot shell
-open samples/single_process_data
-ask What is the most likely cause?
-```
+## Scripts
 
-Common shell commands: `open`, `analyze`, `ask`, `compare`, `correlate`, `provider use`, `config show`, `config set`, `clear`, `exit`.
+- `./compare-models.sh` runs the analysis with several models and logs every model call.
+- `./run-and-dump.sh` runs it once and takes a thread dump every 30 seconds.
 
-## Reports
+## Limits
 
-Generated reports are saved to:
-
-- source checkout: `target/analysis-reports/`
-- packaged bundle: `reports/`
-
-Each report bundle includes `report.txt`, `report.json`, `report.md`, and `report.html`.
+Code for other collectors, older log formats and other file types was removed. Another GC log may load, but its
+facts can be incomplete.

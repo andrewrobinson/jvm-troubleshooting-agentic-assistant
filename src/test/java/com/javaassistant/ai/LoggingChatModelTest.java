@@ -53,7 +53,7 @@ class LoggingChatModelTest {
     void logsTimestampedSendAndReceiveLinesWithQuotedText(@TempDir Path tempDir) throws Exception {
         Path logFile = tempDir.resolve("logs").resolve("model-exchanges.log");
 
-        try (LoggingChatModel model = LoggingChatModel.wrap(FAKE_MODEL, logFile, "Test", "fake-model")) {
+        try (LoggingChatModel model = LoggingChatModel.wrap(FAKE_MODEL, ModelTrafficLog.open(logFile), "Test", "fake-model")) {
             ChatResponse response = model.chat(ChatRequest.builder().messages(SYSTEM, USER).build());
             assertSame(CANNED_RESPONSE, response);
         }
@@ -71,7 +71,7 @@ class LoggingChatModelTest {
     void namesMessagesAlreadySentInsteadOfRepeatingThem(@TempDir Path tempDir) throws Exception {
         Path logFile = tempDir.resolve("model-exchanges.log");
 
-        try (LoggingChatModel model = LoggingChatModel.wrap(FAKE_MODEL, logFile, "Test", "fake-model")) {
+        try (LoggingChatModel model = LoggingChatModel.wrap(FAKE_MODEL, ModelTrafficLog.open(logFile), "Test", "fake-model")) {
             model.chat(ChatRequest.builder().messages(SYSTEM, USER).build());
             model.chat(ChatRequest.builder().messages(SYSTEM, USER, TOOL_CALL, TOOL_RESULT).build());
         }
@@ -89,10 +89,10 @@ class LoggingChatModelTest {
         Path logFile = tempDir.resolve("model-exchanges.log");
         ChatRequest request = ChatRequest.builder().messages(UserMessage.from("Hello")).build();
 
-        try (LoggingChatModel first = LoggingChatModel.wrap(FAKE_MODEL, logFile, "Test", "fake-model")) {
+        try (LoggingChatModel first = LoggingChatModel.wrap(FAKE_MODEL, ModelTrafficLog.open(logFile), "Test", "fake-model")) {
             first.chat(request);
         }
-        try (LoggingChatModel second = LoggingChatModel.wrap(FAKE_MODEL, logFile, "Test", "fake-model")) {
+        try (LoggingChatModel second = LoggingChatModel.wrap(FAKE_MODEL, ModelTrafficLog.open(logFile), "Test", "fake-model")) {
             second.chat(request);
         }
 

@@ -37,55 +37,6 @@ public record AgentTraceability(
             : Collections.unmodifiableList(new ArrayList<>(toolInvocations));
     }
 
-    public AgentTraceability(
-        String stageId,
-        String agentName,
-        AgentNarrativeSource narrativeSource,
-        ArtifactType artifactType,
-        List<String> artifactPaths,
-        List<String> evidenceIds,
-        boolean selectedForUserNarrative,
-        List<AgentQualityGateResult> qualityGates
-    ) {
-        this(
-            stageId,
-            agentName,
-            narrativeSource,
-            artifactType,
-            artifactPaths,
-            evidenceIds,
-            selectedForUserNarrative,
-            qualityGates,
-            List.of(),
-            null
-        );
-    }
-
-    public AgentTraceability(
-        String stageId,
-        String agentName,
-        AgentNarrativeSource narrativeSource,
-        ArtifactType artifactType,
-        List<String> artifactPaths,
-        List<String> evidenceIds,
-        boolean selectedForUserNarrative,
-        List<AgentQualityGateResult> qualityGates,
-        List<AgentToolInvocation> toolInvocations
-    ) {
-        this(
-            stageId,
-            agentName,
-            narrativeSource,
-            artifactType,
-            artifactPaths,
-            evidenceIds,
-            selectedForUserNarrative,
-            qualityGates,
-            toolInvocations,
-            null
-        );
-    }
-
     public Map<String, Object> toCanonicalMap() {
         Map<String, Object> canonical = new LinkedHashMap<>();
         canonical.put("stageId", stageId);

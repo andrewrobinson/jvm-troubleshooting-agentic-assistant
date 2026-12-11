@@ -3,7 +3,7 @@
 # each model's answer and its full log of model calls, so the results can be compared.
 #
 # Usage: ./compare-models.sh [artifact] [model ...]
-#   artifact  file or folder to analyse, default samples/g1_21_smallheap_fullgcs.log
+#   artifact  GC log to analyse, default samples/g1_21_smallheap_fullgcs.log
 #   model     one or more Ollama models, default llama3.2 qwen3:8b
 #
 # Output, in target/compare/<time>/ (one folder per run of this script):

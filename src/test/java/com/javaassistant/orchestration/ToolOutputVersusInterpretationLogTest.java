@@ -1,13 +1,12 @@
 package com.javaassistant.orchestration;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.javaassistant.DiagnosticRuntimeFactory;
+import com.javaassistant.ai.ConfiguredChatModel;
 import com.javaassistant.ai.LoggingChatModel;
+import com.javaassistant.ai.ModelTrafficLog;
 import com.javaassistant.ingest.ArtifactLoader;
-import com.javaassistant.testsupport.LegacyGcToolCallingStubChatModel;
-import com.javaassistant.testsupport.OrchestratorTestSupport;
-import com.javaassistant.testsupport.RoutingStubChatModel;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
@@ -32,8 +31,6 @@ class ToolOutputVersusInterpretationLogTest {
     private static final String EXACT_RESULTS = "Every tool result the LLM received is exactly what Java produced";
     private static final String NO_EARLIER_TEXT = "The prompt quotes no earlier LLM interpretation";
 
-    private final ArtifactLoader loader = new ArtifactLoader();
-
     @TempDir
     Path tempDir;
 
@@ -45,10 +42,17 @@ class ToolOutputVersusInterpretationLogTest {
     @Test
     void analyzeRunsToolsInJavaBeforeTheOnlyInterpretation() throws Exception {
         Path file = tempDir.resolve("model.log");
-        try (LoggingChatModel model = logging(new LegacyGcToolCallingStubChatModel(), file)) {
-            OrchestratorTestSupport.createOrchestrator(model).analyze(loader.load(
-                Path.of("src/test/resources/reference-incidents/analyze-gc-legacy-g1-pressure/gc_legacy_g1_pressure_large.log")
-            ));
+        ChatModel llm = replies(
+            AiMessage.from(List.of(
+                call("call-1", "fetchGcContext", "gcId=45"),
+                call("call-2", "computeGcView", "recovery-summary")
+            )),
+            AiMessage.from("Summary: the heap may be too small.")
+        );
+        try (LoggingChatModel model = logging(llm, file)) {
+            DiagnosticRuntimeFactory
+                .diagnosticAgentOrchestrator(new ConfiguredChatModel(model, "TEST", "Test", "fake-model", "fake", 16384))
+                .analyze(new ArtifactLoader().load(Path.of("samples/g1_21_smallheap_fullgcs.log")));
         }
 
         String log = Files.readString(file);
@@ -71,23 +75,6 @@ class ToolOutputVersusInterpretationLogTest {
             "YES  " + EXACT_RESULTS,
             "YES  " + NO_EARLIER_TEXT
         );
-    }
-
-    @Test
-    void correlateShowsThatTheLastPromptQuotesEarlierInterpretations() throws Exception {
-        Path file = tempDir.resolve("model.log");
-        try (LoggingChatModel model = logging(new RoutingStubChatModel(), file)) {
-            OrchestratorTestSupport.createOrchestrator(model).correlate(List.of(
-                loader.load(Path.of("samples/container_memory_pressure_snapshot.txt")),
-                loader.load(Path.of("samples/kernel_oom_kill.log")),
-                loader.load(Path.of("samples/pod_oomkilled_describe.txt"))
-            ));
-        }
-
-        List<String> checks = Files.readString(file).lines().filter(line -> line.contains(NO_EARLIER_TEXT)).toList();
-        assertEquals(4, checks.size(), checks.toString());
-        assertTrue(checks.subList(0, 3).stream().allMatch(line -> line.startsWith("  YES")), checks.toString());
-        assertTrue(checks.getLast().startsWith("  NO"), checks.toString());
     }
 
     @Test
@@ -145,7 +132,11 @@ class ToolOutputVersusInterpretationLogTest {
     }
 
     private static ToolExecutionRequest call() {
-        return ToolExecutionRequest.builder().id("call-1").name("computeGcView").arguments("{\"arg1\":\"summary\"}").build();
+        return call("call-1", "computeGcView", "summary");
+    }
+
+    private static ToolExecutionRequest call(String id, String tool, String request) {
+        return ToolExecutionRequest.builder().id(id).name(tool).arguments("{\"arg0\":\"\",\"arg1\":\"" + request + "\"}").build();
     }
 
     private static ChatModel replies(AiMessage... replies) {
@@ -159,7 +150,7 @@ class ToolOutputVersusInterpretationLogTest {
     }
 
     private static LoggingChatModel logging(ChatModel delegate, Path file) throws Exception {
-        LoggingChatModel model = LoggingChatModel.wrap(delegate, file, "Test", "fake-model");
+        LoggingChatModel model = LoggingChatModel.wrap(delegate, ModelTrafficLog.open(file), "Test", "fake-model");
         AgentToolRuntime.setToolOutputListener(model::toolRan);
         return model;
     }

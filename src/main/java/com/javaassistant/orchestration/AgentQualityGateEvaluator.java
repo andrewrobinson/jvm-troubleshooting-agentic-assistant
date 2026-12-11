@@ -66,27 +66,6 @@ public class AgentQualityGateEvaluator {
         List<String> missingData,
         List<ContextCoverage> coverageMetadata,
         List<AgentToolInvocation> toolInvocations,
-        ModelExecutionTraceability modelExecutionTraceability
-    ) {
-        return evaluate(
-            narrative,
-            deterministicSignals,
-            evidenceIds,
-            missingData,
-            coverageMetadata,
-            toolInvocations,
-            modelExecutionTraceability,
-            null
-        );
-    }
-
-    public List<AgentQualityGateResult> evaluate(
-        String narrative,
-        List<String> deterministicSignals,
-        List<String> evidenceIds,
-        List<String> missingData,
-        List<ContextCoverage> coverageMetadata,
-        List<AgentToolInvocation> toolInvocations,
         ModelExecutionTraceability modelExecutionTraceability,
         String invocationFailureDetail
     ) {

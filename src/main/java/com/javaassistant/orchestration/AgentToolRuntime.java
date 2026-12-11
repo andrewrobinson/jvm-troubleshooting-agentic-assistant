@@ -5,7 +5,6 @@ import com.javaassistant.context.DiagnosticComputationService;
 import com.javaassistant.context.DiagnosticContextRetriever;
 import com.javaassistant.context.DiagnosticToolResult;
 import com.javaassistant.context.IndexedArtifactDiagnosticContext;
-import com.javaassistant.context.JfrSelector;
 import com.javaassistant.diagnostics.AgentToolInvocation;
 import com.javaassistant.diagnostics.ArtifactType;
 import java.util.ArrayList;
@@ -68,24 +67,11 @@ public final class AgentToolRuntime {
         }
     }
 
-    public static List<AgentToolInvocation> toolInvocations() {
-        Session session = CURRENT_SESSION.get();
-        return session != null ? session.toolInvocations() : List.of();
-    }
-
     public static String retrieve(ArtifactType artifactType, String toolName, String artifactRef, String selectorQuery) {
         Session session = CURRENT_SESSION.get();
         String output = session == null
             ? inactiveSessionNotice()
             : session.retrieve(artifactType, toolName, artifactRef, selectorQuery).renderForAgent();
-        return notifyListener(toolName, artifactRef, selectorQuery, output);
-    }
-
-    public static String retrieveJfr(String toolName, String artifactRef, String selectorQuery) {
-        Session session = CURRENT_SESSION.get();
-        String output = session == null
-            ? inactiveSessionNotice()
-            : session.retrieveJfr(toolName, artifactRef, selectorQuery).renderForAgent();
         return notifyListener(toolName, artifactRef, selectorQuery, output);
     }
 
@@ -130,30 +116,6 @@ public final class AgentToolRuntime {
 
         public static ToolBudget analyzeCompactLocal() {
             return new ToolBudget(4, 2, 2);
-        }
-
-        public static ToolBudget compare() {
-            return new ToolBudget(16, 10, Integer.MAX_VALUE);
-        }
-
-        public static ToolBudget compareCompactLocal() {
-            return new ToolBudget(6, 3, 2);
-        }
-
-        public static ToolBudget sequence() {
-            return new ToolBudget(20, 12, 4);
-        }
-
-        public static ToolBudget sequenceCompactLocal() {
-            return new ToolBudget(8, 4, 2);
-        }
-
-        public static ToolBudget correlate() {
-            return new ToolBudget(24, 16, 6);
-        }
-
-        public static ToolBudget correlateCompactLocal() {
-            return new ToolBudget(8, 4, 2);
         }
     }
 
@@ -203,30 +165,7 @@ public final class AgentToolRuntime {
             if (budgetExceeded(toolName, TOOL_FAMILY_RETRIEVAL, indexedContext, selectorQuery)) {
                 return budgetNotice(indexedContext, "retrieval");
             }
-            DiagnosticToolResult result = indexedContext.diagnosticContext().artifactType() == ArtifactType.JFR
-                ? retriever.retrieveJfr(indexedContext, JfrSelector.fromQuery(selectorQuery), seenSliceIds(indexedContext))
-                : retriever.retrieve(indexedContext, ContextSelector.fromQuery(selectorQuery), seenSliceIds(indexedContext));
-            markSeenSlice(indexedContext, result);
-            recordToolInvocation(toolName, TOOL_FAMILY_RETRIEVAL, indexedContext, selectorQuery, result);
-            toolCalls++;
-            retrievalCalls++;
-            retrievalCallsByArtifact.merge(artifactPath(indexedContext), 1, Integer::sum);
-            return result;
-        }
-
-        private DiagnosticToolResult retrieveJfr(String toolName, String artifactRef, String selectorQuery) {
-            IndexedArtifactDiagnosticContext indexedContext = resolveContext(ArtifactType.JFR, artifactRef);
-            if (indexedContext == null) {
-                return budgetOrResolutionNotice(toolName, TOOL_FAMILY_RETRIEVAL, ArtifactType.JFR, artifactRef, selectorQuery, "No matching JFR context was available.");
-            }
-            if (budgetExceeded(toolName, TOOL_FAMILY_RETRIEVAL, indexedContext, selectorQuery)) {
-                return budgetNotice(indexedContext, "retrieval");
-            }
-            DiagnosticToolResult result = retriever.retrieveJfr(
-                indexedContext,
-                JfrSelector.fromQuery(selectorQuery),
-                seenSliceIds(indexedContext)
-            );
+            DiagnosticToolResult result = retriever.retrieve(indexedContext, ContextSelector.fromQuery(selectorQuery), seenSliceIds(indexedContext));
             markSeenSlice(indexedContext, result);
             recordToolInvocation(toolName, TOOL_FAMILY_RETRIEVAL, indexedContext, selectorQuery, result);
             toolCalls++;
@@ -538,10 +477,7 @@ public final class AgentToolRuntime {
             if (alias == null || alias.isBlank()) {
                 return false;
             }
-            return "primary".equals(alias)
-                || "current".equals(alias)
-                || "baseline".equals(alias)
-                || alias.matches("artifact-\\d+");
+            return "primary".equals(alias) || "current".equals(alias);
         }
     }
 }

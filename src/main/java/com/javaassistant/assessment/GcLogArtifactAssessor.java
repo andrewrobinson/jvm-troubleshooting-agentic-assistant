@@ -15,14 +15,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-public class GcLogArtifactAssessor implements ArtifactAssessor {
+public class GcLogArtifactAssessor {
 
-    @Override
-    public ArtifactType supportedType() {
-        return ArtifactType.GC_LOG;
-    }
-
-    @Override
     public AssessmentResult evaluate(ParsedArtifact parsedArtifact) {
         List<Finding> findings = new ArrayList<>();
         List<RecommendedAction> actions = new ArrayList<>();

@@ -2,7 +2,6 @@ package com.javaassistant.ai;
 
 import com.javaassistant.diagnostics.ModelExecutionTraceability;
 import dev.langchain4j.model.chat.ChatModel;
-import java.lang.reflect.Method;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,42 +28,6 @@ public record ConfiguredChatModel(
             modelFamily,
             templateId,
             templateVersion
-        );
-    }
-
-    public void closeQuietly() {
-        if (chatModel == null) {
-            return;
-        }
-
-        if (chatModel instanceof AutoCloseable autoCloseable) {
-            try {
-                autoCloseable.close();
-            } catch (Exception ignored) {
-                // Best-effort cleanup for CLI shutdown.
-            }
-            return;
-        }
-
-        try {
-            Method closeMethod = chatModel.getClass().getMethod("close");
-            if (closeMethod.getParameterCount() == 0) {
-                closeMethod.invoke(chatModel);
-            }
-        } catch (ReflectiveOperationException ignored) {
-            // Best-effort cleanup for providers that do not expose a close hook.
-        }
-    }
-
-    public static ConfiguredChatModel synthetic(ChatModel chatModel) {
-        String modelName = chatModel != null ? chatModel.getClass().getSimpleName() : "UnknownChatModel";
-        return new ConfiguredChatModel(
-            chatModel,
-            "TEST",
-            "Test Chat Model",
-            modelName,
-            modelName,
-            null
         );
     }
 

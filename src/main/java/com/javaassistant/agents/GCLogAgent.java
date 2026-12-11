@@ -61,22 +61,4 @@ public interface GCLogAgent {
             12. Do not use markdown tables, code fences, or extra text before or after the response.
             """)
     String analyze(@V("diagnosticContext") String diagnosticContext);
-
-    @UserMessage("""
-            Use the following GC diagnostic context to answer the user's follow-up question:
-            {{diagnosticContext}}
-
-            User question: {{question}}
-
-            The diagnostic context above is intentionally bounded. Additional curated retrieval and focused computation tools are available if you need more detail from the same GC log, comparison, or sequence.
-
-            Rules:
-            1. Answer the user's specific question directly.
-            2. Use the bounded context first. If the answer depends on omitted or truncated relevant context, retrieve more detail before answering.
-            3. Ground the answer in the diagnostic data. If the answer is not supported by the available data, say so clearly and explain what additional data would help.
-            4. Keep the answer concise, practical, and human-friendly for someone troubleshooting a JVM issue.
-            5. Do not refer to the diagnostics as a packet, payload, prompt, parser output, assessor output, evidence anchors, traceability, or supervisor trace.
-            6. Do not use markdown tables or code fences.
-            """)
-    String answerQuestion(@V("diagnosticContext") String diagnosticContext, @V("question") String question);
 }

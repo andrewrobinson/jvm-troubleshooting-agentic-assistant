@@ -1,8 +1,5 @@
 package com.javaassistant.context;
 
-import com.javaassistant.diagnostics.ArtifactType;
-import com.javaassistant.diagnostics.ParsedArtifact;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -26,37 +23,6 @@ public class DiagnosticContextRetriever {
     private static final double GC_DEFAULT_WINDOW_SECONDS = 15.0d;
     private static final double GC_STREAK_MAX_GAP_SECONDS = 2.0d;
     private static final int GC_STREAK_MAX_GAP_LINES = 160;
-    private static final List<String> JFR_SIGNAL_KEYS = List.of(
-        "incidentWindowSummary",
-        "chronologyHighlights",
-        "gcSummary",
-        "lockSummary",
-        "monitorWaitSummary",
-        "threadParkSummary",
-        "ioSummary",
-        "exceptionSummary",
-        "safepointSummary",
-        "classLoadingSummary",
-        "cpuLoadSummary",
-        "allocationSummary",
-        "allocationFieldSummary",
-        "allocationHotspotSummary",
-        "oldObjectSummary",
-        "oldObjectFieldSummary",
-        "executionSummary",
-        "overallHotspotSummary",
-        "executionHotspotSummary",
-        "runtimeHotspotSummary",
-        "observedEventTypes",
-        "declaredEventTypes",
-        "topEventTypes",
-        "summary",
-        "coverage"
-    );
-
-    public DiagnosticToolResult retrieve(IndexedArtifactDiagnosticContext indexedContext, ContextSelector selector) {
-        return retrieve(indexedContext, selector, Set.of());
-    }
 
     public DiagnosticToolResult retrieve(
         IndexedArtifactDiagnosticContext indexedContext,
@@ -68,10 +34,6 @@ public class DiagnosticContextRetriever {
             ? selector
             : new ContextSelector(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         Set<String> normalizedSeenSliceIds = normalizeSeenSliceIds(seenSliceIds);
-
-        if (indexedContext.parsedArtifact() != null && indexedContext.parsedArtifact().type() == ArtifactType.JFR) {
-            return retrieveJfr(indexedContext, JfrSelector.fromContextSelector(effectiveSelector), normalizedSeenSliceIds);
-        }
 
         if (effectiveSelector.sliceId() != null) {
             DiagnosticToolResult result = sliceById(
@@ -88,7 +50,6 @@ public class DiagnosticContextRetriever {
         }
 
         if (indexedContext.parsedArtifact() != null
-            && indexedContext.parsedArtifact().type() == ArtifactType.GC_LOG
             && effectiveSelector.incident() != null) {
             DiagnosticToolResult result = retrieveGcIncidentContext(
                 indexedContext,
@@ -137,7 +98,6 @@ public class DiagnosticContextRetriever {
         }
 
         if (indexedContext.parsedArtifact() != null
-            && indexedContext.parsedArtifact().type() == ArtifactType.GC_LOG
             && hasGcFocusedSelector(effectiveSelector)) {
             DiagnosticToolResult result = retrieveGcFocusedContext(
                 indexedContext,
@@ -151,7 +111,6 @@ public class DiagnosticContextRetriever {
         }
 
         if (indexedContext.parsedArtifact() != null
-            && indexedContext.parsedArtifact().type() == ArtifactType.GC_LOG
             && effectiveSelector.streakKind() != null) {
             DiagnosticToolResult result = retrieveGcStreakContext(
                 indexedContext,
@@ -165,7 +124,6 @@ public class DiagnosticContextRetriever {
         }
 
         if (indexedContext.parsedArtifact() != null
-            && indexedContext.parsedArtifact().type() == ArtifactType.GC_LOG
             && (effectiveSelector.timestampStart() != null
             || effectiveSelector.timestampEnd() != null
             || effectiveSelector.windowSeconds() != null)) {
@@ -538,813 +496,6 @@ public class DiagnosticContextRetriever {
         );
     }
 
-    public DiagnosticToolResult retrieveJfr(IndexedArtifactDiagnosticContext indexedContext, JfrSelector selector) {
-        return retrieveJfr(indexedContext, selector, Set.of());
-    }
-
-    public DiagnosticToolResult retrieveJfr(
-        IndexedArtifactDiagnosticContext indexedContext,
-        JfrSelector selector,
-        Set<String> seenSliceIds
-    ) {
-        Objects.requireNonNull(indexedContext, "indexedContext");
-        JfrSelector effectiveSelector = selector != null
-            ? selector
-            : new JfrSelector(null, null, null, null, null, null, null, null, null, null, null, null);
-        Set<String> normalizedSeenSliceIds = normalizeSeenSliceIds(seenSliceIds);
-        ParsedArtifact parsedArtifact = indexedContext.parsedArtifact();
-        if (parsedArtifact == null) {
-            return unavailable(indexedContext, "No parsed JFR data was available.");
-        }
-
-        if (effectiveSelector.sliceId() != null) {
-            DiagnosticToolResult result = sliceById(
-                indexedContext,
-                effectiveSelector.sliceId(),
-                effectiveSelector.contentOffset(),
-                effectiveSelector.contentChars(),
-                false,
-                normalizedSeenSliceIds
-            );
-            if (result != null) {
-                return result;
-            }
-        }
-        if (effectiveSelector.incident() != null) {
-            DiagnosticToolResult incidentWindow = jfrIncidentWindow(
-                parsedArtifact,
-                effectiveSelector.incident(),
-                indexedContext,
-                effectiveSelector.contentOffset(),
-                effectiveSelector.contentChars()
-            );
-            if (incidentWindow != null) {
-                return incidentWindow;
-            }
-        }
-        if (effectiveSelector.eventType() != null) {
-            DiagnosticToolResult eventFamily = jfrByEventType(
-                parsedArtifact,
-                effectiveSelector.eventType(),
-                indexedContext,
-                effectiveSelector.contentOffset(),
-                effectiveSelector.contentChars()
-            );
-            if (eventFamily != null) {
-                return eventFamily;
-            }
-        }
-        if (effectiveSelector.threadName() != null) {
-            DiagnosticToolResult threadFocus = jfrByThread(
-                parsedArtifact,
-                effectiveSelector.threadName(),
-                indexedContext,
-                effectiveSelector.contentOffset(),
-                effectiveSelector.contentChars()
-            );
-            if (threadFocus != null) {
-                return threadFocus;
-            }
-        }
-        if (effectiveSelector.hotspotKey() != null) {
-            DiagnosticToolResult hotspot = jfrByHotspot(
-                parsedArtifact,
-                effectiveSelector.hotspotKey(),
-                indexedContext,
-                effectiveSelector.contentOffset(),
-                effectiveSelector.contentChars()
-            );
-            if (hotspot != null) {
-                return hotspot;
-            }
-        }
-        if (effectiveSelector.allocationClass() != null) {
-            DiagnosticToolResult allocation = jfrAllocationClass(
-                parsedArtifact,
-                effectiveSelector.allocationClass(),
-                indexedContext,
-                effectiveSelector.contentOffset(),
-                effectiveSelector.contentChars()
-            );
-            if (allocation != null) {
-                return allocation;
-            }
-        }
-        if (effectiveSelector.oldObjectFocus() != null) {
-            DiagnosticToolResult oldObject = jfrOldObjectFocus(
-                parsedArtifact,
-                effectiveSelector.oldObjectFocus(),
-                indexedContext,
-                effectiveSelector.contentOffset(),
-                effectiveSelector.contentChars()
-            );
-            if (oldObject != null) {
-                return oldObject;
-            }
-        }
-        if (effectiveSelector.timeWindowStart() != null || effectiveSelector.timeWindowEnd() != null) {
-            DiagnosticToolResult timeWindow = jfrTimeWindowContext(
-                parsedArtifact,
-                effectiveSelector,
-                indexedContext,
-                effectiveSelector.contentOffset(),
-                effectiveSelector.contentChars()
-            );
-            if (timeWindow != null) {
-                return timeWindow;
-            }
-        }
-        if (effectiveSelector.pattern() != null) {
-            DiagnosticToolResult patternMatch = searchStructuredBlocks(
-                indexedContext,
-                effectiveSelector.pattern(),
-                "JFR context matching \"" + effectiveSelector.pattern() + "\"",
-                "jfr-pattern-" + sanitizeId(effectiveSelector.pattern()),
-                effectiveSelector.contentOffset(),
-                effectiveSelector.contentChars()
-            );
-            if (patternMatch != null) {
-                return patternMatch;
-            }
-        }
-
-        if (effectiveSelector.hasSpecificRequest()) {
-            return noSelectorMatch(indexedContext);
-        }
-        return nextOmittedContext(indexedContext, normalizedSeenSliceIds);
-    }
-
-    private DiagnosticToolResult jfrByEventType(
-        ParsedArtifact parsedArtifact,
-        String eventType,
-        IndexedArtifactDiagnosticContext indexedContext,
-        Integer contentOffset,
-        Integer contentChars
-    ) {
-        DiagnosticToolResult exactEventTypeDetail = jfrExactEventTypeDetail(
-            parsedArtifact,
-            eventType,
-            indexedContext,
-            contentOffset,
-            contentChars
-        );
-        if (exactEventTypeDetail != null) {
-            return exactEventTypeDetail;
-        }
-
-        List<Map<String, Object>> timelineEvents = JfrDerivedContextSupport.timelineEvents(parsedArtifact);
-        List<Map<String, Object>> incidentWindows = listOfMaps(parsedArtifact.extractedData().get("incidentWindows"));
-        List<Map<String, Object>> observedEventTypes = listOfMaps(parsedArtifact.extractedData().get("observedEventTypes"));
-        List<Map<String, Object>> declaredEventTypes = listOfMaps(parsedArtifact.extractedData().get("declaredEventTypes"));
-        if (!timelineEvents.isEmpty() || !observedEventTypes.isEmpty() || !declaredEventTypes.isEmpty()) {
-            JfrDerivedContextSupport.FocusedSlice focusedSlice = JfrDerivedContextSupport.eventTypeSlice(
-                eventType,
-                timelineEvents,
-                incidentWindows,
-                observedEventTypes,
-                declaredEventTypes
-            );
-            if (!focusedSlice.isEmpty()) {
-                return derivedResult(
-                    indexedContext,
-                    "jfr-event-family-" + sanitizeId(eventType),
-                    "JFR event-family context for " + eventType,
-                    focusedSlice.payload(),
-                    "extractedData.timelineEvents + extractedData.incidentWindows + extractedData.observedEventTypes + extractedData.declaredEventTypes",
-                    contentOffset,
-                    contentChars,
-                    focusedSlice.moreAvailable()
-                );
-            }
-        }
-
-        String normalized = eventType.toLowerCase(Locale.ROOT);
-        Map<String, String> aliases = Map.ofEntries(
-            Map.entry("gc", "gcSummary"),
-            Map.entry("lock", "lockSummary"),
-            Map.entry("monitorwait", "monitorWaitSummary"),
-            Map.entry("threadpark", "threadParkSummary"),
-            Map.entry("cpuload", "cpuLoadSummary"),
-            Map.entry("io", "ioSummary"),
-            Map.entry("exception", "exceptionSummary"),
-            Map.entry("safepoint", "safepointSummary"),
-            Map.entry("allocation", "allocationFieldSummary"),
-            Map.entry("oldobject", "oldObjectFieldSummary"),
-            Map.entry("execution", "executionHotspotSummary"),
-            Map.entry("runtime", "runtimeHotspotSummary")
-        );
-        for (Map.Entry<String, String> alias : aliases.entrySet()) {
-            if (normalized.contains(alias.getKey())) {
-                Object value = parsedArtifact.extractedData().get(alias.getValue());
-                if (value != null) {
-                    return derivedResult(
-                        indexedContext,
-                        alias.getValue(),
-                        humanLabel(alias.getValue()),
-                        value,
-                        "extractedData." + alias.getValue(),
-                        contentOffset,
-                        contentChars,
-                        false
-                    );
-                }
-            }
-        }
-
-        List<Map<String, Object>> observedMatches = observedEventTypes.stream()
-            .filter(event -> containsText(event, normalized))
-            .toList();
-        List<Map<String, Object>> declaredMatches = declaredEventTypes.stream()
-            .filter(event -> containsText(event, normalized))
-            .toList();
-        if (observedMatches.isEmpty() && declaredMatches.isEmpty()) {
-            return null;
-        }
-        LinkedHashMap<String, Object> payload = new LinkedHashMap<>();
-        if (!observedMatches.isEmpty()) {
-            payload.put("observedEventTypes", observedMatches);
-        }
-        if (!declaredMatches.isEmpty()) {
-            payload.put("declaredEventTypes", declaredMatches);
-        }
-        return derivedResult(
-            indexedContext,
-            "jfr-event-type-" + sanitizeId(eventType),
-            "JFR event type context for " + eventType,
-            payload,
-            "extractedData.observedEventTypes + extractedData.declaredEventTypes",
-            contentOffset,
-            contentChars,
-            false
-        );
-    }
-
-    private DiagnosticToolResult jfrIncidentWindow(
-        ParsedArtifact parsedArtifact,
-        String incident,
-        IndexedArtifactDiagnosticContext indexedContext,
-        Integer contentOffset,
-        Integer contentChars
-    ) {
-        String normalizedIncident = normalizeJfrIncidentAlias(incident);
-        if (normalizedIncident.isBlank()) {
-            return null;
-        }
-
-        Map<String, Object> incidentWindowSummary = mapValue(parsedArtifact.extractedData().get("incidentWindowSummary"));
-        List<Map<String, Object>> incidentWindows = listOfMaps(parsedArtifact.extractedData().get("incidentWindows"));
-        List<Map<String, Object>> chronologyHighlights = listOfMaps(parsedArtifact.extractedData().get("chronologyHighlights"));
-        if (incidentWindowSummary.isEmpty() && incidentWindows.isEmpty() && chronologyHighlights.isEmpty()) {
-            return null;
-        }
-
-        if (normalizedIncident.equals("chronology")
-            || normalizedIncident.equals("timeline")
-            || normalizedIncident.equals("chronology-highlights")) {
-            LinkedHashMap<String, Object> payload = new LinkedHashMap<>();
-            payload.put("chronologyHighlights", chronologyHighlights);
-            if (!incidentWindowSummary.isEmpty()) {
-                payload.put("incidentWindowSummary", incidentWindowSummary);
-            }
-            return derivedResult(
-                indexedContext,
-                "jfr-chronology-highlights",
-                "JFR chronology highlights",
-                payload,
-                "extractedData.chronologyHighlights + extractedData.incidentWindowSummary",
-                contentOffset,
-                contentChars,
-                false
-            );
-        }
-
-        if (normalizedIncident.equals("summary")
-            || normalizedIncident.equals("window-summary")
-            || normalizedIncident.equals("incident-summary")
-            || normalizedIncident.equals("windows")) {
-            return derivedResult(
-                indexedContext,
-                "jfr-incident-window-summary",
-                "JFR incident-window summary",
-                incidentWindowSummary,
-                "extractedData.incidentWindowSummary",
-                contentOffset,
-                contentChars,
-                false
-            );
-        }
-
-        String requestedWindowId = null;
-        if (normalizedIncident.equals("dominant") || normalizedIncident.equals("primary") || normalizedIncident.equals("dominant-window")) {
-            requestedWindowId = stringValue(incidentWindowSummary.get("primaryIncident.windowId"));
-            if (requestedWindowId.isBlank()) {
-                requestedWindowId = stringValue(mapValue(incidentWindowSummary.get("primaryIncident")).get("windowId"));
-            }
-        }
-        final String finalRequestedWindowId = requestedWindowId;
-
-        Map<String, Object> matchedWindow = incidentWindows.stream()
-            .filter(window -> matchesJfrIncidentWindow(window, normalizedIncident, finalRequestedWindowId))
-            .findFirst()
-            .orElse(null);
-        if (matchedWindow == null) {
-            return null;
-        }
-
-        String windowId = firstNonBlank(stringValue(matchedWindow.get("windowId")), incident);
-        String label = firstNonBlank(stringValue(matchedWindow.get("label")), "JFR incident window");
-        return derivedResult(
-            indexedContext,
-            "jfr-incident-" + sanitizeId(windowId),
-            label,
-            matchedWindow,
-            "extractedData.incidentWindows",
-            contentOffset,
-            contentChars,
-            false
-        );
-    }
-
-    private boolean matchesJfrIncidentWindow(Map<String, Object> window, String normalizedIncident, String requestedWindowId) {
-        String windowId = normalizeJfrIncidentAlias(stringValue(window.get("windowId")));
-        String focus = normalizeJfrIncidentAlias(stringValue(window.get("focus")));
-        String label = normalizeJfrIncidentAlias(stringValue(window.get("label")));
-        if (requestedWindowId != null && !requestedWindowId.isBlank()) {
-            return windowId.equals(normalizeJfrIncidentAlias(requestedWindowId));
-        }
-        return windowId.equals(normalizedIncident)
-            || focus.equals(normalizedIncident)
-            || label.contains(normalizedIncident)
-            || (normalizedIncident.startsWith("runtime") && focus.equals("runtime"))
-            || (normalizedIncident.startsWith("allocation") && focus.equals("allocation"))
-            || ((normalizedIncident.startsWith("retained") || normalizedIncident.startsWith("retention")
-            || normalizedIncident.startsWith("old-object") || normalizedIncident.startsWith("oldobject")) && focus.equals("retention"));
-    }
-
-    private String normalizeJfrIncidentAlias(String incident) {
-        if (incident == null || incident.isBlank()) {
-            return "";
-        }
-        return incident.strip().toLowerCase(Locale.ROOT).replace('_', '-').replace(' ', '-');
-    }
-
-    private DiagnosticToolResult jfrTimeWindowContext(
-        ParsedArtifact parsedArtifact,
-        JfrSelector selector,
-        IndexedArtifactDiagnosticContext indexedContext,
-        Integer contentOffset,
-        Integer contentChars
-    ) {
-        Map<String, Object> summary = mapValue(parsedArtifact.extractedData().get("summary"));
-        List<Map<String, Object>> incidentWindows = listOfMaps(parsedArtifact.extractedData().get("incidentWindows"));
-        List<Map<String, Object>> chronologyHighlights = listOfMaps(parsedArtifact.extractedData().get("chronologyHighlights"));
-        Instant availableStart = instantValue(summary.get("startTime"));
-        Instant availableEnd = instantValue(summary.get("endTime"));
-        Instant requestedStart = resolveJfrTimeToken(selector.timeWindowStart(), availableStart);
-        Instant requestedEnd = resolveJfrTimeToken(selector.timeWindowEnd(), availableStart);
-        if (requestedStart == null && requestedEnd == null) {
-            return null;
-        }
-        if (requestedStart == null) {
-            requestedStart = availableStart;
-        }
-        if (requestedEnd == null) {
-            requestedEnd = availableEnd;
-        }
-        if (requestedStart == null || requestedEnd == null) {
-            return null;
-        }
-        if (requestedEnd.isBefore(requestedStart)) {
-            Instant swap = requestedStart;
-            requestedStart = requestedEnd;
-            requestedEnd = swap;
-        }
-        final Instant finalRequestedStart = requestedStart;
-        final Instant finalRequestedEnd = requestedEnd;
-
-        List<Map<String, Object>> timelineEvents = JfrDerivedContextSupport.timelineEvents(parsedArtifact);
-        List<Map<String, Object>> overlappingIncidentWindows = incidentWindows.stream()
-            .filter(window -> jfrWindowOverlaps(window, finalRequestedStart, finalRequestedEnd))
-            .toList();
-        List<Map<String, Object>> overlappingHighlights = chronologyHighlights.stream()
-            .filter(highlight -> jfrHighlightWithinWindow(highlight, finalRequestedStart, finalRequestedEnd))
-            .toList();
-
-        if (!timelineEvents.isEmpty()) {
-            JfrDerivedContextSupport.FocusedSlice focusedSlice = JfrDerivedContextSupport.timeWindowSlice(
-                availableStart,
-                availableEnd,
-                finalRequestedStart,
-                finalRequestedEnd,
-                timelineEvents,
-                incidentWindows,
-                chronologyHighlights
-            );
-            if (!focusedSlice.isEmpty()) {
-                long startMs = availableStart != null ? Math.max(0L, java.time.Duration.between(availableStart, finalRequestedStart).toMillis()) : 0L;
-                long endMs = availableStart != null ? Math.max(0L, java.time.Duration.between(availableStart, finalRequestedEnd).toMillis()) : startMs;
-                return derivedResult(
-                    indexedContext,
-                    "jfr-time-window-" + sanitizeId(String.valueOf(startMs)) + "-" + sanitizeId(String.valueOf(endMs)),
-                    String.format(Locale.ROOT, "JFR time-window context +%.3fs to +%.3fs", startMs / 1000.0d, endMs / 1000.0d),
-                    focusedSlice.payload(),
-                    "extractedData.timelineEvents + extractedData.incidentWindows + extractedData.chronologyHighlights",
-                    contentOffset,
-                    contentChars,
-                    focusedSlice.moreAvailable()
-                );
-            }
-        }
-
-        LinkedHashMap<String, Object> payload = new LinkedHashMap<>();
-        payload.put("requestedStart", finalRequestedStart.toString());
-        payload.put("requestedEnd", finalRequestedEnd.toString());
-        if (availableStart != null) {
-            payload.put("availableStart", availableStart.toString());
-            payload.put("requestedRelativeStartMs", Math.max(0L, java.time.Duration.between(availableStart, finalRequestedStart).toMillis()));
-            payload.put("requestedRelativeEndMs", Math.max(0L, java.time.Duration.between(availableStart, finalRequestedEnd).toMillis()));
-        }
-        if (availableEnd != null) {
-            payload.put("availableEnd", availableEnd.toString());
-        }
-        if (summary.containsKey("durationMs")) {
-            payload.put("durationMs", summary.get("durationMs"));
-        }
-        payload.put("chronologyHighlights", overlappingHighlights);
-        payload.put("overlappingIncidentWindows", overlappingIncidentWindows);
-        if (overlappingIncidentWindows.isEmpty() && overlappingHighlights.isEmpty()) {
-            payload.put("note", "No compact JFR incident window or chronology highlight overlapped the requested time range.");
-        }
-
-        long startMs = availableStart != null ? Math.max(0L, java.time.Duration.between(availableStart, finalRequestedStart).toMillis()) : 0L;
-        long endMs = availableStart != null ? Math.max(0L, java.time.Duration.between(availableStart, finalRequestedEnd).toMillis()) : startMs;
-        return derivedResult(
-            indexedContext,
-            "jfr-time-window-" + sanitizeId(String.valueOf(startMs)) + "-" + sanitizeId(String.valueOf(endMs)),
-            String.format(Locale.ROOT, "JFR time-window context +%.3fs to +%.3fs", startMs / 1000.0d, endMs / 1000.0d),
-            payload,
-            "extractedData.incidentWindows + extractedData.chronologyHighlights",
-            contentOffset,
-            contentChars,
-            false
-        );
-    }
-
-    private boolean jfrWindowOverlaps(Map<String, Object> window, Instant requestedStart, Instant requestedEnd) {
-        Instant startTime = instantValue(window.get("startTime"));
-        Instant endTime = instantValue(window.get("endTime"));
-        if (startTime == null || endTime == null) {
-            return false;
-        }
-        return !startTime.isAfter(requestedEnd) && !endTime.isBefore(requestedStart);
-    }
-
-    private boolean jfrHighlightWithinWindow(Map<String, Object> highlight, Instant requestedStart, Instant requestedEnd) {
-        Instant startTime = instantValue(highlight.get("startTime"));
-        Instant endTime = instantValue(highlight.get("endTime"));
-        if (startTime == null) {
-            return false;
-        }
-        Instant effectiveEnd = endTime != null ? endTime : startTime;
-        return !startTime.isAfter(requestedEnd) && !effectiveEnd.isBefore(requestedStart);
-    }
-
-    private Instant resolveJfrTimeToken(String token, Instant recordingStart) {
-        if (token == null || token.isBlank()) {
-            return null;
-        }
-        String normalized = token.trim();
-        try {
-            return Instant.parse(normalized);
-        } catch (RuntimeException ignored) {
-        }
-        if (recordingStart == null) {
-            return null;
-        }
-        if (normalized.endsWith("ms")) {
-            try {
-                long millis = Long.parseLong(normalized.substring(0, normalized.length() - 2).trim());
-                return recordingStart.plusMillis(Math.max(0L, millis));
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        if (normalized.endsWith("s")) {
-            try {
-                double seconds = Double.parseDouble(normalized.substring(0, normalized.length() - 1).trim());
-                return recordingStart.plusMillis(Math.max(0L, Math.round(seconds * 1000.0d)));
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        try {
-            double seconds = Double.parseDouble(normalized);
-            return recordingStart.plusMillis(Math.max(0L, Math.round(seconds * 1000.0d)));
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
-    }
-
-    private Instant instantValue(Object value) {
-        String text = stringValue(value);
-        if (text.isBlank()) {
-            return null;
-        }
-        try {
-            return Instant.parse(text);
-        } catch (RuntimeException ignored) {
-            return null;
-        }
-    }
-
-    private DiagnosticToolResult jfrExactEventTypeDetail(
-        ParsedArtifact parsedArtifact,
-        String eventType,
-        IndexedArtifactDiagnosticContext indexedContext,
-        Integer contentOffset,
-        Integer contentChars
-    ) {
-        List<Map<String, Object>> eventTypeDetails = listOfMaps(parsedArtifact.extractedData().get("eventTypeDetails"));
-        if (eventTypeDetails.isEmpty()) {
-            return null;
-        }
-
-        String normalizedQuery = normalizeEventTypeToken(eventType);
-        if (normalizedQuery.isBlank()) {
-            return null;
-        }
-
-        List<Map<String, Object>> matches = eventTypeDetails.stream()
-            .filter(detail -> matchesExactEventTypeDetail(detail, normalizedQuery))
-            .toList();
-        if (matches.size() != 1) {
-            return null;
-        }
-
-        Map<String, Object> matchedDetail = matches.getFirst();
-        String eventTypeName = stringValue(matchedDetail.get("name"));
-        String eventTypeLabel = firstNonBlank(
-            stringValue(matchedDetail.get("label")),
-            eventTypeName,
-            eventType
-        );
-
-        LinkedHashMap<String, Object> payload = new LinkedHashMap<>();
-        payload.put("eventTypeDetail", matchedDetail);
-        Map<String, Object> declaredMetadata = declaredEventTypeDetail(parsedArtifact, eventTypeName);
-        if (!declaredMetadata.isEmpty()) {
-            payload.put("declaredMetadata", declaredMetadata);
-        }
-
-        return derivedResult(
-            indexedContext,
-            "jfr-event-detail-" + sanitizeId(eventTypeName != null ? eventTypeName : eventType),
-            "JFR event detail for " + eventTypeLabel,
-            payload,
-            "extractedData.eventTypeDetails + extractedData.declaredEventTypes",
-            contentOffset,
-            contentChars,
-            false
-        );
-    }
-
-    private boolean matchesExactEventTypeDetail(Map<String, Object> detail, String normalizedQuery) {
-        String name = stringValue(detail.get("name"));
-        String label = stringValue(detail.get("label"));
-        return normalizedQuery.equals(normalizeEventTypeToken(name))
-            || normalizedQuery.equals(normalizeEventTypeToken(label))
-            || normalizedQuery.equals(normalizeEventTypeToken(simpleEventTypeName(name)));
-    }
-
-    private Map<String, Object> declaredEventTypeDetail(ParsedArtifact parsedArtifact, String eventTypeName) {
-        if (eventTypeName == null || eventTypeName.isBlank()) {
-            return Map.of();
-        }
-        return listOfMaps(parsedArtifact.extractedData().get("declaredEventTypes")).stream()
-            .filter(item -> eventTypeName.equals(stringValue(item.get("name"))))
-            .findFirst()
-            .map(Map::copyOf)
-            .orElse(Map.of());
-    }
-
-    private String normalizeEventTypeToken(String value) {
-        if (value == null || value.isBlank()) {
-            return "";
-        }
-        return value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "");
-    }
-
-    private String simpleEventTypeName(String value) {
-        if (value == null || value.isBlank()) {
-            return value;
-        }
-        int separator = value.lastIndexOf('.');
-        return separator >= 0 && separator + 1 < value.length()
-            ? value.substring(separator + 1)
-            : value;
-    }
-
-    private DiagnosticToolResult jfrByThread(
-        ParsedArtifact parsedArtifact,
-        String threadName,
-        IndexedArtifactDiagnosticContext indexedContext,
-        Integer contentOffset,
-        Integer contentChars
-    ) {
-        List<Map<String, Object>> timelineEvents = JfrDerivedContextSupport.timelineEvents(parsedArtifact);
-        List<Map<String, Object>> incidentWindows = listOfMaps(parsedArtifact.extractedData().get("incidentWindows"));
-        if (timelineEvents.isEmpty()) {
-            return null;
-        }
-
-        JfrDerivedContextSupport.FocusedSlice focusedSlice = JfrDerivedContextSupport.threadSlice(
-            threadName,
-            timelineEvents,
-            incidentWindows
-        );
-        if (focusedSlice.isEmpty()) {
-            return null;
-        }
-
-        return derivedResult(
-            indexedContext,
-            "jfr-thread-" + sanitizeId(threadName),
-            "JFR thread context for " + threadName,
-            focusedSlice.payload(),
-            "extractedData.timelineEvents + extractedData.incidentWindows",
-            contentOffset,
-            contentChars,
-            focusedSlice.moreAvailable()
-        );
-    }
-
-    private DiagnosticToolResult jfrByHotspot(
-        ParsedArtifact parsedArtifact,
-        String hotspotKey,
-        IndexedArtifactDiagnosticContext indexedContext,
-        Integer contentOffset,
-        Integer contentChars
-    ) {
-        List<Map<String, Object>> timelineEvents = JfrDerivedContextSupport.timelineEvents(parsedArtifact);
-        List<Map<String, Object>> incidentWindows = listOfMaps(parsedArtifact.extractedData().get("incidentWindows"));
-        Map<String, Object> executionHotspotSummary = mapValue(parsedArtifact.extractedData().get("executionHotspotSummary"));
-        Map<String, Object> runtimeHotspotSummary = mapValue(parsedArtifact.extractedData().get("runtimeHotspotSummary"));
-        Map<String, Object> allocationHotspotSummary = mapValue(parsedArtifact.extractedData().get("allocationHotspotSummary"));
-        if (!timelineEvents.isEmpty()) {
-            JfrDerivedContextSupport.FocusedSlice focusedSlice = JfrDerivedContextSupport.hotspotSlice(
-                hotspotKey,
-                timelineEvents,
-                incidentWindows,
-                executionHotspotSummary,
-                runtimeHotspotSummary,
-                allocationHotspotSummary
-            );
-            if (!focusedSlice.isEmpty()) {
-                return derivedResult(
-                    indexedContext,
-                    "jfr-hotspot-" + sanitizeId(hotspotKey),
-                    "JFR hotspot context for " + hotspotKey,
-                    focusedSlice.payload(),
-                    "extractedData.timelineEvents + extractedData.incidentWindows + hotspot summaries",
-                    contentOffset,
-                    contentChars,
-                    focusedSlice.moreAvailable()
-                );
-            }
-        }
-
-        List<String> hotspotKeys = List.of(
-            "overallHotspotSummary",
-            "executionHotspotSummary",
-            "runtimeHotspotSummary",
-            "allocationHotspotSummary"
-        );
-        String normalized = hotspotKey.toLowerCase(Locale.ROOT);
-        for (String key : hotspotKeys) {
-            Map<String, Object> map = mapValue(parsedArtifact.extractedData().get(key));
-            if (containsText(map, normalized)) {
-                return derivedResult(
-                    indexedContext,
-                    key + "-" + sanitizeId(hotspotKey),
-                    humanLabel(key),
-                    map,
-                    "extractedData." + key,
-                    contentOffset,
-                    contentChars,
-                    false
-                );
-            }
-        }
-        return null;
-    }
-
-    private DiagnosticToolResult jfrAllocationClass(
-        ParsedArtifact parsedArtifact,
-        String allocationClass,
-        IndexedArtifactDiagnosticContext indexedContext,
-        Integer contentOffset,
-        Integer contentChars
-    ) {
-        List<Map<String, Object>> timelineEvents = JfrDerivedContextSupport.timelineEvents(parsedArtifact);
-        List<Map<String, Object>> incidentWindows = listOfMaps(parsedArtifact.extractedData().get("incidentWindows"));
-        Map<String, Object> summary = mapValue(parsedArtifact.extractedData().get("allocationFieldSummary"));
-        if (!timelineEvents.isEmpty()) {
-            JfrDerivedContextSupport.FocusedSlice focusedSlice = JfrDerivedContextSupport.allocationSlice(
-                allocationClass,
-                timelineEvents,
-                incidentWindows,
-                summary
-            );
-            if (!focusedSlice.isEmpty()) {
-                return derivedResult(
-                    indexedContext,
-                    "jfr-allocation-class-" + sanitizeId(allocationClass),
-                    "JFR allocation-path context for " + allocationClass,
-                    focusedSlice.payload(),
-                    "extractedData.timelineEvents + extractedData.allocationFieldSummary + extractedData.incidentWindows",
-                    contentOffset,
-                    contentChars,
-                    focusedSlice.moreAvailable()
-                );
-            }
-        }
-
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> topClasses = (List<Map<String, Object>>) summary.get("topAllocatingClasses");
-        if (topClasses == null || topClasses.isEmpty()) {
-            return null;
-        }
-        String normalized = allocationClass.toLowerCase(Locale.ROOT);
-        List<Map<String, Object>> matches = topClasses.stream()
-            .filter(item -> stringValue(item.get("className")).toLowerCase(Locale.ROOT).contains(normalized))
-            .toList();
-        if (matches.isEmpty()) {
-            return null;
-        }
-        LinkedHashMap<String, Object> payload = new LinkedHashMap<>();
-        payload.put("topClass", summary.get("topClass"));
-        payload.put("topClassEventCount", summary.get("topClassEventCount"));
-        payload.put("topClassAllocatedBytes", summary.get("topClassAllocatedBytes"));
-        payload.put("matchingClasses", matches);
-        return derivedResult(
-            indexedContext,
-            "jfr-allocation-class-" + sanitizeId(allocationClass),
-            "JFR allocation context for " + allocationClass,
-            payload,
-            "extractedData.allocationFieldSummary",
-            contentOffset,
-            contentChars,
-            false
-        );
-    }
-
-    private DiagnosticToolResult jfrOldObjectFocus(
-        ParsedArtifact parsedArtifact,
-        String oldObjectFocus,
-        IndexedArtifactDiagnosticContext indexedContext,
-        Integer contentOffset,
-        Integer contentChars
-    ) {
-        List<Map<String, Object>> timelineEvents = JfrDerivedContextSupport.timelineEvents(parsedArtifact);
-        List<Map<String, Object>> incidentWindows = listOfMaps(parsedArtifact.extractedData().get("incidentWindows"));
-        Map<String, Object> summary = mapValue(parsedArtifact.extractedData().get("oldObjectFieldSummary"));
-        if (!timelineEvents.isEmpty()) {
-            JfrDerivedContextSupport.FocusedSlice focusedSlice = JfrDerivedContextSupport.oldObjectSlice(
-                oldObjectFocus,
-                timelineEvents,
-                incidentWindows,
-                summary
-            );
-            if (!focusedSlice.isEmpty()) {
-                return derivedResult(
-                    indexedContext,
-                    "jfr-old-object-" + sanitizeId(oldObjectFocus),
-                    "JFR retained-object context for " + oldObjectFocus,
-                    focusedSlice.payload(),
-                    "extractedData.timelineEvents + extractedData.oldObjectFieldSummary + extractedData.incidentWindows",
-                    contentOffset,
-                    contentChars,
-                    focusedSlice.moreAvailable()
-                );
-            }
-        }
-
-        String normalized = oldObjectFocus.toLowerCase(Locale.ROOT);
-        if (!containsText(summary, normalized)) {
-            return null;
-        }
-        return derivedResult(
-            indexedContext,
-            "jfr-old-object-" + sanitizeId(oldObjectFocus),
-            "JFR old-object context for " + oldObjectFocus,
-            summary,
-            "extractedData.oldObjectFieldSummary",
-            contentOffset,
-            contentChars,
-            false
-        );
-    }
-
     private DiagnosticToolResult rawLineRange(
         IndexedArtifactDiagnosticContext indexedContext,
         Integer startLineInclusive,
@@ -1692,29 +843,6 @@ public class DiagnosticContextRetriever {
         return builder.toString().stripTrailing();
     }
 
-    private DiagnosticToolResult derivedResult(
-        IndexedArtifactDiagnosticContext indexedContext,
-        String sliceId,
-        String label,
-        Object content,
-        String traceability,
-        Integer contentOffset,
-        Integer contentChars,
-        boolean moreAvailable
-    ) {
-        return pagedResult(
-            indexedContext,
-            sliceId,
-            "derived",
-            label,
-            DiagnosticContextRenderSupport.renderFullValue(content),
-            traceability,
-            contentOffset,
-            contentChars,
-            moreAvailable
-        );
-    }
-
     private DiagnosticToolResult toolResult(
         IndexedArtifactDiagnosticContext indexedContext,
         ContextSlice slice,
@@ -1811,9 +939,6 @@ public class DiagnosticContextRetriever {
         if (range == null) {
             range = indexedContext.rawSections().get(sectionId.toLowerCase(Locale.ROOT));
         }
-        if (range == null && indexedContext.inputArtifact() != null && indexedContext.inputArtifact().type() == ArtifactType.THREAD_DUMP) {
-            range = indexedContext.rawSections().get("thread:" + sectionId.toLowerCase(Locale.ROOT));
-        }
         return range;
     }
 
@@ -1905,18 +1030,6 @@ public class DiagnosticContextRetriever {
     }
 
     @SuppressWarnings("unchecked")
-    private Map<String, Object> mapValue(Object value) {
-        if (!(value instanceof Map<?, ?> map)) {
-            return Map.of();
-        }
-        LinkedHashMap<String, Object> copy = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> entry : map.entrySet()) {
-            copy.put(String.valueOf(entry.getKey()), entry.getValue());
-        }
-        return Collections.unmodifiableMap(copy);
-    }
-
-    @SuppressWarnings("unchecked")
     private List<Map<String, Object>> listOfMaps(Object value) {
         if (!(value instanceof List<?> list)) {
             return List.of();
@@ -1932,21 +1045,6 @@ public class DiagnosticContextRetriever {
             }
         }
         return List.copyOf(copy);
-    }
-
-    private boolean containsText(Object value, String normalizedQuery) {
-        if (value == null) {
-            return false;
-        }
-        if (value instanceof Map<?, ?> map) {
-            return map.entrySet().stream().anyMatch(entry ->
-                containsText(entry.getKey(), normalizedQuery) || containsText(entry.getValue(), normalizedQuery)
-            );
-        }
-        if (value instanceof List<?> list) {
-            return list.stream().anyMatch(item -> containsText(item, normalizedQuery));
-        }
-        return String.valueOf(value).toLowerCase(Locale.ROOT).contains(normalizedQuery);
     }
 
     private boolean matchesText(Object value, String query) {
@@ -2251,23 +1349,7 @@ public class DiagnosticContextRetriever {
         if (bestCluster == null || bestCluster.isEmpty()) {
             return true;
         }
-        if (currentCluster.size() != bestCluster.size()) {
-            return currentCluster.size() > bestCluster.size();
-        }
-        double currentWeight = gcClusterWeight(currentCluster);
-        double bestWeight = gcClusterWeight(bestCluster);
-        if (Double.compare(currentWeight, bestWeight) != 0) {
-            return currentWeight > bestWeight;
-        }
-        return gcClusterSpanLines(currentCluster) < gcClusterSpanLines(bestCluster);
-    }
-
-    private double gcClusterWeight(List<Map<String, Object>> cluster) {
-        double weight = 0.0d;
-        for (Map<String, Object> event : cluster) {
-            weight += gcEventWeight(event);
-        }
-        return weight;
+        return currentCluster.size() > bestCluster.size();
     }
 
     private List<Map<String, Object>> representativeGcClusterEvents(List<Map<String, Object>> cluster) {
@@ -2308,15 +1390,6 @@ public class DiagnosticContextRetriever {
         double pauseMs = doubleValue(event.get("pauseMs"));
         double durationMs = doubleValue(event.get("durationMs"));
         return Math.max(1.0d, Math.max(pauseMs, durationMs));
-    }
-
-    private long gcClusterSpanLines(List<Map<String, Object>> cluster) {
-        if (cluster == null || cluster.isEmpty()) {
-            return Long.MAX_VALUE;
-        }
-        long startLine = cluster.stream().mapToLong(event -> longValue(event.get("lineNumber"))).filter(line -> line > 0L).min().orElse(0L);
-        long endLine = cluster.stream().mapToLong(event -> longValue(event.get("lineNumber"))).filter(line -> line > 0L).max().orElse(0L);
-        return endLine >= startLine ? endLine - startLine : Long.MAX_VALUE;
     }
 
     private IndexedArtifactDiagnosticContext.LineRange gcLineRangeForEvents(
@@ -2442,15 +1515,6 @@ public class DiagnosticContextRetriever {
 
     private String gcSignalSliceId(ContextSelector selector) {
         return "gc-signal-" + sanitizeId(selector.signalType()) + (selector.gcId() != null ? "-gc-" + sanitizeId(selector.gcId()) : "");
-    }
-
-    private String firstNonBlank(String... values) {
-        for (String value : values) {
-            if (value != null && !value.isBlank()) {
-                return value;
-            }
-        }
-        return null;
     }
 
     private String stringValue(Object value) {

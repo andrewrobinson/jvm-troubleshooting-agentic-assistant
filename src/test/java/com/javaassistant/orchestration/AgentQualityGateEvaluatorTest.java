@@ -16,9 +16,9 @@ class AgentQualityGateEvaluatorTest {
     private static final ModelExecutionTraceability TEST_MODEL_EXECUTION = new ModelExecutionTraceability(
         "TEST",
         "Test Chat Model",
-        "RoutingStubChatModel",
-        "RoutingStubChatModel",
-        "JfrAgent.analyze",
+        "fake-model",
+        "fake-model",
+        "GCLogAgent.analyze",
         "v1"
     );
 
@@ -31,7 +31,8 @@ class AgentQualityGateEvaluatorTest {
             List.of(),
             List.of(new ContextCoverage("/tmp/gc.log", List.of("summary"), List.of("raw-tail"), List.of(), List.of(), true)),
             List.of(),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -50,7 +51,8 @@ class AgentQualityGateEvaluatorTest {
             List.of(),
             List.of(new ContextCoverage("/tmp/gc.log", List.of("summary"), List.of("raw-tail"), List.of(), List.of(), true)),
             List.of(),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -69,7 +71,8 @@ class AgentQualityGateEvaluatorTest {
             List.of(),
             List.of(new ContextCoverage("/tmp/gc.log", List.of("summary"), List.of("raw-tail"), List.of(), List.of(), true)),
             List.of(),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -99,7 +102,8 @@ class AgentQualityGateEvaluatorTest {
                 false,
                 false
             )),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -120,7 +124,7 @@ class AgentQualityGateEvaluatorTest {
             List.of(new AgentToolInvocation(
                 "computeJfrView",
                 "COMPUTATION",
-                ArtifactType.JFR,
+                ArtifactType.GC_LOG,
                 "/tmp/current.jfr",
                 "execution-hotspots",
                 "jfr-execution-hotspots",
@@ -129,7 +133,8 @@ class AgentQualityGateEvaluatorTest {
                 false,
                 false
             )),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -159,7 +164,8 @@ class AgentQualityGateEvaluatorTest {
                 false,
                 true
             )),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -189,7 +195,8 @@ class AgentQualityGateEvaluatorTest {
                 false,
                 true
             )),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -233,7 +240,8 @@ class AgentQualityGateEvaluatorTest {
                     false
                 )
             ),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -257,7 +265,7 @@ class AgentQualityGateEvaluatorTest {
             List.of(new AgentToolInvocation(
                 "fetchHistogramContext",
                 "RETRIEVAL",
-                ArtifactType.HEAP_HISTOGRAM,
+                ArtifactType.GC_LOG,
                 "/tmp/current.histo",
                 "",
                 "section13",
@@ -266,7 +274,8 @@ class AgentQualityGateEvaluatorTest {
                 false,
                 false
             )),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -285,6 +294,7 @@ class AgentQualityGateEvaluatorTest {
             List.of(),
             List.of(),
             List.of(),
+            null,
             null
         );
 
@@ -330,7 +340,8 @@ class AgentQualityGateEvaluatorTest {
             List.of(),
             List.of(),
             List.of(),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -351,7 +362,8 @@ class AgentQualityGateEvaluatorTest {
             List.of(),
             List.of(),
             List.of(),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -380,7 +392,8 @@ class AgentQualityGateEvaluatorTest {
             List.of(),
             List.of(),
             List.of(),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
 
         assertTrue(gates.stream().anyMatch(item ->
@@ -419,7 +432,8 @@ class AgentQualityGateEvaluatorTest {
             List.of(),
             List.of(),
             List.of(),
-            TEST_MODEL_EXECUTION
+            TEST_MODEL_EXECUTION,
+            null
         );
         return gates.stream().filter(result -> result.gateId().equals(gateId)).findFirst().orElseThrow();
     }

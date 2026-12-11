@@ -22,10 +22,6 @@ public record ArtifactMetadata(
             : Collections.unmodifiableMap(new LinkedHashMap<>(attributes));
     }
 
-    public ArtifactMetadata(String sourcePath, String displayName, long contentLength) {
-        this(sourcePath, displayName, contentLength, LocalDateTime.now(), Map.of());
-    }
-
     public Map<String, Object> toCanonicalMap() {
         Map<String, Object> canonical = new LinkedHashMap<>();
         canonical.put("sourcePath", sourcePath);

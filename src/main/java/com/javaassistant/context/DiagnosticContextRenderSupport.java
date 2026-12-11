@@ -10,16 +10,9 @@ import java.util.regex.Pattern;
 
 public final class DiagnosticContextRenderSupport {
 
-    public static final int MAX_ITEMS_PER_COLLECTION = 6;
-    public static final int MAX_RENDER_DEPTH = 4;
     public static final int MAX_SCALAR_LENGTH = 220;
     private static final int FULL_RENDER_DEPTH = 20;
     private static final Pattern LINE_ANCHOR_PATTERN = Pattern.compile("^(.*) lines \\[([^\\]]+)](.*)$");
-    private static final RenderLimits DEFAULT_LIMITS = new RenderLimits(
-        MAX_ITEMS_PER_COLLECTION,
-        MAX_RENDER_DEPTH,
-        MAX_SCALAR_LENGTH
-    );
     private static final RenderLimits FULL_LIMITS = new RenderLimits(
         Integer.MAX_VALUE,
         FULL_RENDER_DEPTH,
@@ -27,10 +20,6 @@ public final class DiagnosticContextRenderSupport {
     );
 
     private DiagnosticContextRenderSupport() {
-    }
-
-    public static String renderValue(Object value) {
-        return renderValue(value, 0, DEFAULT_LIMITS);
     }
 
     public static String renderFullValue(Object value) {
@@ -142,19 +131,7 @@ public final class DiagnosticContextRenderSupport {
         if (value == null) {
             return "(none)";
         }
-        String normalized = value.toString().replace('\r', ' ').replace('\n', ' ').trim();
-        if (maxScalarLength == Integer.MAX_VALUE || normalized.length() <= maxScalarLength) {
-            return normalized;
-        }
-        return truncateSingleLine(normalized, maxScalarLength);
-    }
-
-    public static String truncateSingleLine(String value, int limit) {
-        String normalized = value.replace('\r', ' ').replace('\n', ' ').trim();
-        if (normalized.length() <= limit) {
-            return normalized;
-        }
-        return normalized.substring(0, limit) + "... [truncated]";
+        return value.toString().replace('\r', ' ').replace('\n', ' ').trim();
     }
 
     public static String truncateBlock(String value, int limit) {

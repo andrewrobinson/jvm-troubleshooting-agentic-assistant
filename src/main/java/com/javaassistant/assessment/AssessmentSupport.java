@@ -5,7 +5,6 @@ import com.javaassistant.diagnostics.ActionType;
 import com.javaassistant.diagnostics.ConfidenceLevel;
 import com.javaassistant.diagnostics.Finding;
 import com.javaassistant.diagnostics.FindingStatus;
-import com.javaassistant.diagnostics.InputArtifact;
 import com.javaassistant.diagnostics.ParsedArtifact;
 import com.javaassistant.diagnostics.RecommendedAction;
 import com.javaassistant.diagnostics.SeverityLevel;
@@ -63,12 +62,6 @@ final class AssessmentSupport {
     static Map<String, Object> map(Map<String, Object> source, String key) {
         Object value = source.get(key);
         return value instanceof Map<?, ?> ? (Map<String, Object>) value : Map.of();
-    }
-
-    @SuppressWarnings("unchecked")
-    static List<Map<String, Object>> mapList(Map<String, Object> source, String key) {
-        Object value = source.get(key);
-        return value instanceof List<?> ? (List<Map<String, Object>>) value : List.of();
     }
 
     static long longValue(Map<String, ?> source, String key) {

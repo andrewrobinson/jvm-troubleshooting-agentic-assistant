@@ -1,7 +1,5 @@
 package com.javaassistant.ai;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -43,19 +41,5 @@ class ModelTrafficLogTest {
 
         String content = Files.readString(file, StandardCharsets.UTF_8);
         assertTrue(content.contains("  HTTP RESPONSE\n\"\"\"\n- status code: 200\n- body:\n{\n  \"done\" : true\n}\n\"\"\""), content);
-    }
-
-    @Test
-    void providersOnlyGetAnHttpLoggerWhileATargetIsSet(@TempDir Path tempDir) throws Exception {
-        assertNull(ModelTrafficLog.httpLoggerOrNull());
-        try (ModelTrafficLog log = ModelTrafficLog.open(tempDir.resolve("model.log"))) {
-            ModelTrafficLog.setHttpTarget(log);
-            try {
-                assertNotNull(ModelTrafficLog.httpLoggerOrNull());
-            } finally {
-                ModelTrafficLog.setHttpTarget(null);
-            }
-            assertNull(ModelTrafficLog.httpLoggerOrNull());
-        }
     }
 }

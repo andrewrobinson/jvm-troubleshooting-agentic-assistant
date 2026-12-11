@@ -1,38 +1,42 @@
 package com.javaassistant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class EnvConfigTest {
 
+    @TempDir
+    Path home;
+
     @AfterEach
-    void clearRuntimeOverrides() {
-        System.clearProperty(ApplicationRuntimeSupport.APPLICATION_HOME_SYSTEM_PROPERTY);
+    void clearHome() {
+        System.clearProperty("jtroubleshoot.home");
     }
 
     @Test
-    void resolvesPreferredEnvFileFromPackagedConfDirectory() throws Exception {
-        Path applicationHome = Files.createTempDirectory("jtroubleshoot-dist-home");
-        Path confDirectory = Files.createDirectories(applicationHome.resolve("conf"));
-        Path envFile = confDirectory.resolve("jtroubleshoot.env");
-        Files.writeString(envFile, "OPENAI_API_KEY=test-key\n", StandardCharsets.UTF_8);
-        System.setProperty(ApplicationRuntimeSupport.APPLICATION_HOME_SYSTEM_PROPERTY, applicationHome.toString());
+    void readsTheEnvFileInTheApplicationHome() throws Exception {
+        Files.writeString(home.resolve("jtroubleshoot.env"), """
+            # SETTING_A=commented out
+            SETTING_A = "quoted value"
+            SETTING_B=12
+            SETTING_C=twelve
+            """);
+        System.setProperty("jtroubleshoot.home", home.toString());
 
-        assertEquals(envFile.toAbsolutePath().normalize(), EnvConfig.resolvedEnvPath());
-        assertEquals("test-key", EnvConfig.get("OPENAI_API_KEY"));
+        assertEquals("quoted value", EnvConfig.get("SETTING_A"));
+        assertEquals(12, EnvConfig.getIntOrDefault("SETTING_B", 1));
+        assertEquals(1, EnvConfig.getIntOrDefault("SETTING_C", 1));
     }
 
     @Test
-    void returnsNullWhenNoEnvFileExistsForPackagedApplicationHome() throws Exception {
-        Path applicationHome = Files.createTempDirectory("jtroubleshoot-dist-home");
-        System.setProperty(ApplicationRuntimeSupport.APPLICATION_HOME_SYSTEM_PROPERTY, applicationHome.toString());
+    void usesTheDefaultWhenThereIsNoEnvFile() {
+        System.setProperty("jtroubleshoot.home", home.toString());
 
-        assertNull(EnvConfig.resolvedEnvPath());
+        assertEquals("fallback", EnvConfig.getOrDefault("SETTING_THAT_DOES_NOT_EXIST", "fallback"));
     }
 }

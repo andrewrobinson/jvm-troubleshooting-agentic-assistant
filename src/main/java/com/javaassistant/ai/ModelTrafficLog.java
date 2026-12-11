@@ -17,7 +17,7 @@ import org.slf4j.helpers.MessageFormatter;
 
 /**
  * The model traffic log file, written with java.util.logging. LoggingChatModel writes each
- * exchange to it. When HTTP logging is on, the providers' LangChain4j HTTP logging is written to
+ * exchange to it. When HTTP logging is on, LangChain4j's HTTP logging is written to
  * it too, through {@link #httpLogger()}, so each HTTP request and response appears between the
  * matching "SENDING TO LLM" and "RECEIVED FROM LLM" lines.
  */
@@ -26,9 +26,6 @@ public final class ModelTrafficLog implements AutoCloseable {
     static final String QUOTES = "\"\"\"";
     private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
     private static final ObjectMapper JSON = new ObjectMapper();
-
-    /** Set only while a provider builds its model, so the provider can pick up the HTTP logger. */
-    private static volatile ModelTrafficLog httpTarget;
 
     private final Path file;
     private final Logger logger;
@@ -76,25 +73,8 @@ public final class ModelTrafficLog implements AutoCloseable {
         return new HttpLogger(this);
     }
 
-    /**
-     * Makes this log the target of {@link #httpLoggerOrNull()} while a provider builds its model.
-     * Pass null to clear it.
-     */
-    public static void setHttpTarget(ModelTrafficLog log) {
-        httpTarget = log;
-    }
-
-    /** The HTTP logger for providers to use while building a model, or null when HTTP logging is off. */
-    static org.slf4j.Logger httpLoggerOrNull() {
-        ModelTrafficLog target = httpTarget;
-        return target == null ? null : target.httpLogger();
-    }
-
     @Override
     public void close() {
-        if (httpTarget == this) {
-            httpTarget = null;
-        }
         handler.close();
         logger.removeHandler(handler);
     }
