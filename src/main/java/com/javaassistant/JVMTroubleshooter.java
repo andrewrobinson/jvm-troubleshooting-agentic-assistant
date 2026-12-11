@@ -13,6 +13,7 @@ import com.javaassistant.diagnostics.AnalysisReport;
 import com.javaassistant.diagnostics.ArtifactInventoryEntry;
 import com.javaassistant.diagnostics.ArtifactType;
 import com.javaassistant.diagnostics.InputArtifact;
+import com.javaassistant.orchestration.AgentToolRuntime;
 import com.javaassistant.orchestration.DiagnosticAgentOrchestrator;
 import com.javaassistant.report.ReportBundleService;
 import com.javaassistant.ai.ConfiguredChatModel;
@@ -189,6 +190,7 @@ public class JVMTroubleshooter {
         ChatModelProviderFactory provider = ChatModelProviderRegistry.provider(providerId);
         boolean logExchanges = envFlag(MODEL_LOG_ENV_VAR);
         boolean logHttp = envFlag(HTTP_LOG_ENV_VAR);
+        AgentToolRuntime.setToolOutputListener(null);
         if (!logExchanges && !logHttp) {
             return provider.createChatModel(modelOverride);
         }
@@ -217,8 +219,11 @@ public class JVMTroubleshooter {
         }
 
         System.err.println("Logging model " + (logHttp ? "exchanges and HTTP traffic" : "exchanges") + " to " + log.file());
+        LoggingChatModel loggingModel =
+            LoggingChatModel.wrap(configured.chatModel(), log, configured.providerLabel(), configured.modelName());
+        AgentToolRuntime.setToolOutputListener(loggingModel::toolRan);
         return new ConfiguredChatModel(
-            LoggingChatModel.wrap(configured.chatModel(), log, configured.providerLabel(), configured.modelName()),
+            loggingModel,
             configured.providerId(),
             configured.providerLabel(),
             configured.modelName(),

@@ -26,11 +26,15 @@ export JTROUBLESHOOT_MODEL_LOG=true
 # Raw HTTP requests and responses too; run with JTROUBLESHOOT_HTTP_LOG=false to leave them out.
 export JTROUBLESHOOT_HTTP_LOG=${JTROUBLESHOOT_HTTP_LOG:-true}
 
-# Prints each "RECEIVED FROM LLM" or "FAILED" line and the tool calls in that reply.
+# Prints each "RECEIVED FROM LLM" or "FAILED" line, the tool calls in that reply, and the
+# "WHO DID WHAT" block that separates Java's tool output from the LLM's interpretation.
 summarise_log() {
   awk '
     /  (RECEIVED FROM LLM|FAILED)  / { print; in_reply = 1; next }
-    /  SENDING TO LLM  / { in_reply = 0 }
+    /  (SENDING TO LLM|JAVA TOOL OUTPUT)  / { in_reply = 0; in_steps = 0 }
+    /  WHO DID WHAT  / { print; in_reply = 0; in_steps = 1; next }
+    in_steps && /^  / { print; next }
+    { in_steps = 0 }
     in_reply && /^tool call:/ { print "  " $0 }
   ' "$1"
 }

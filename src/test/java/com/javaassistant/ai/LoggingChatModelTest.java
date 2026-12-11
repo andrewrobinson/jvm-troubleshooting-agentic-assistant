@@ -63,7 +63,7 @@ class LoggingChatModelTest {
         assertMatches(log, TIMESTAMP + "  SENDING TO LLM  exchange 1 \\| Test / fake-model \\| 2 messages");
         assertTrue(log.contains("message 1, SYSTEM:\n\"\"\"\nYou are a GC specialist.\n\"\"\""), log);
         assertTrue(log.contains("message 2, USER:\n\"\"\"\nAnalyze this GC log.\n\"\"\""), log);
-        assertMatches(log, TIMESTAMP + "  RECEIVED FROM LLM  exchange 1 \\| after \\d+ ms \\| finish: STOP \\| tokens in: 120, out: 30");
+        assertMatches(log, TIMESTAMP + "  RECEIVED FROM LLM  exchange 1 \\| LLM INTERPRETATION \\| after \\d+ ms \\| finish: STOP \\| tokens in: 120, out: 30");
         assertTrue(log.contains("text:\n\"\"\"\nSummary:\nThe heap is full.\n\"\"\""), log);
     }
 

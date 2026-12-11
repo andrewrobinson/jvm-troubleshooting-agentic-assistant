@@ -31,6 +31,11 @@ import java.util.Set;
  * then a timestamped "RECEIVED FROM LLM" line followed by the reply. Each multi-line text is
  * wrapped in triple quotes. A request resends the whole conversation each time; messages
  * already logged in an earlier request are named but not repeated.
+ *
+ * <p>The log also says who produced each part. Tool output is logged as "JAVA TOOL OUTPUT" when the
+ * Java method runs (see {@link #toolRan}), and each reply is marked as a request for tools or as the
+ * LLM's interpretation. After each interpretation, a "WHO DID WHAT" block lists the steps that led to
+ * it, with checks made from what was actually sent, run and received ({@link ConversationTrail}).
  */
 public final class LoggingChatModel implements ChatModel, AutoCloseable {
 
@@ -40,6 +45,8 @@ public final class LoggingChatModel implements ChatModel, AutoCloseable {
     private int exchangeCount;
     /** Messages already written to the log, by position, with the exchange that first sent them. */
     private final List<LoggedMessage> loggedMessages = new ArrayList<>();
+
+    private final ConversationTrail trail = new ConversationTrail();
 
     private record LoggedMessage(ChatMessage message, int exchange) {
     }
@@ -68,14 +75,28 @@ public final class LoggingChatModel implements ChatModel, AutoCloseable {
         return delegate;
     }
 
+    /** Logs the output of a Java tool method at the moment it runs, before it is sent to the LLM. */
+    public synchronized void toolRan(String toolName, String artifactRef, String request, String output) {
+        boolean askedFor = trail.toolRan(toolName, output);
+        log.write(now() + "  JAVA TOOL OUTPUT  " + toolName
+            + " | artifactRef: " + artifactRef + " | request: " + request
+            + " | " + (askedFor ? "asked for by the LLM in exchange " + exchangeCount : "NOT asked for by the LLM") + "\n"
+            + quoted(output) + "\n");
+    }
+
     @Override
     public synchronized ChatResponse chat(ChatRequest request) {
         int exchange = ++exchangeCount;
+        trail.sending(request);
         log.write(describeRequest(exchange, request));
         long start = System.nanoTime();
         try {
             ChatResponse response = delegate.chat(request);
             log.write(describeResponse(exchange, response, elapsedMillis(start)));
+            String whoDidWhat = trail.received(exchange, response);
+            if (whoDidWhat != null) {
+                log.write(now() + "  WHO DID WHAT  up to exchange " + exchange + "\n" + whoDidWhat);
+            }
             return response;
         } catch (RuntimeException exception) {
             log.write(now() + "  FAILED  exchange " + exchange + " | after " + elapsedMillis(start) + " ms\n"
@@ -146,6 +167,10 @@ public final class LoggingChatModel implements ChatModel, AutoCloseable {
             } else {
                 loggedMessages.add(logged);
             }
+            if (message instanceof ToolExecutionResultMessage result && trail.isJavaOutput(result)) {
+                text.append(heading).append(": exactly the JAVA TOOL OUTPUT logged above\n");
+                continue;
+            }
             text.append(heading).append(":\n").append(body(message)).append('\n');
         }
         return text.toString();
@@ -154,6 +179,7 @@ public final class LoggingChatModel implements ChatModel, AutoCloseable {
     private String describeResponse(int exchange, ChatResponse response, long elapsedMillis) {
         StringBuilder text = new StringBuilder();
         text.append(now()).append("  RECEIVED FROM LLM  exchange ").append(exchange)
+            .append(" | ").append(ConversationTrail.kind(response.aiMessage()))
             .append(" | after ").append(elapsedMillis).append(" ms");
         if (response.finishReason() != null) {
             text.append(" | finish: ").append(response.finishReason());

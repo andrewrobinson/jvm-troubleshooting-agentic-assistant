@@ -27,7 +27,28 @@ public final class AgentToolRuntime {
 
     private static final ThreadLocal<Session> CURRENT_SESSION = new ThreadLocal<>();
 
+    private static volatile ToolOutputListener toolOutputListener;
+
     private AgentToolRuntime() {
+    }
+
+    /** Told about each tool call as it runs, with the exact text returned to LangChain4j for the model. */
+    @FunctionalInterface
+    public interface ToolOutputListener {
+        void toolRan(String toolName, String artifactRef, String request, String output);
+    }
+
+    /** Sets the listener for tool output, used for logging. Pass null to clear it. */
+    public static void setToolOutputListener(ToolOutputListener listener) {
+        toolOutputListener = listener;
+    }
+
+    private static String notifyListener(String toolName, String artifactRef, String request, String output) {
+        ToolOutputListener listener = toolOutputListener;
+        if (listener != null) {
+            listener.toolRan(toolName, artifactRef, request, output);
+        }
+        return output;
     }
 
     public static <T> T withSession(Session session, Supplier<T> supplier) {
@@ -54,26 +75,26 @@ public final class AgentToolRuntime {
 
     public static String retrieve(ArtifactType artifactType, String toolName, String artifactRef, String selectorQuery) {
         Session session = CURRENT_SESSION.get();
-        if (session == null) {
-            return inactiveSessionNotice();
-        }
-        return session.retrieve(artifactType, toolName, artifactRef, selectorQuery).renderForAgent();
+        String output = session == null
+            ? inactiveSessionNotice()
+            : session.retrieve(artifactType, toolName, artifactRef, selectorQuery).renderForAgent();
+        return notifyListener(toolName, artifactRef, selectorQuery, output);
     }
 
     public static String retrieveJfr(String toolName, String artifactRef, String selectorQuery) {
         Session session = CURRENT_SESSION.get();
-        if (session == null) {
-            return inactiveSessionNotice();
-        }
-        return session.retrieveJfr(toolName, artifactRef, selectorQuery).renderForAgent();
+        String output = session == null
+            ? inactiveSessionNotice()
+            : session.retrieveJfr(toolName, artifactRef, selectorQuery).renderForAgent();
+        return notifyListener(toolName, artifactRef, selectorQuery, output);
     }
 
     public static String compute(ArtifactType artifactType, String toolName, String artifactRef, String request) {
         Session session = CURRENT_SESSION.get();
-        if (session == null) {
-            return inactiveSessionNotice();
-        }
-        return session.compute(artifactType, toolName, artifactRef, request).renderForAgent();
+        String output = session == null
+            ? inactiveSessionNotice()
+            : session.compute(artifactType, toolName, artifactRef, request).renderForAgent();
+        return notifyListener(toolName, artifactRef, request, output);
     }
 
     private static String inactiveSessionNotice() {
