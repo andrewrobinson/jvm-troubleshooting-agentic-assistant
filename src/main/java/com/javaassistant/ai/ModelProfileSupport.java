@@ -5,7 +5,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Shared model-profile heuristics used to tune first-pass context and tool budgets.
+ * Shared model-profile heuristics used to set the temperature and output limit.
  */
 public final class ModelProfileSupport {
 

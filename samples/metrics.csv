@@ -1,0 +1,7 @@
+metric,14:00,14:02,14:04,14:06,14:08
+request_latency_ms,45,50,900,30000,30000
+error_rate_percent,0,0,1,38,64
+db_connections_in_use,2,3,7,10,10
+db_connections_max,10,10,10,10,10
+cpu_percent,21,22,23,19,17
+heap_used_percent,41,42,42,43,42

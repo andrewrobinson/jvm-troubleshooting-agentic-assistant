@@ -11,7 +11,7 @@
     <packaging>jar</packaging>
 
     <name>jtroubleshoot</name>
-    <description>Analyzes a GC log with one LangChain4j agent and Ollama</description>
+    <description>A hello-world support bot: one coordinator, two agents, two tools</description>
 
     <properties>
         <java.version>25</java.version>
@@ -63,6 +63,7 @@
                 <version>3.11.0</version>
                 <configuration>
                     <release>${maven.compiler.release}</release>
+                    <parameters>true</parameters>
                 </configuration>
             </plugin>
 
@@ -110,7 +111,7 @@
                             <addClasspath>true</addClasspath>
                             <classpathPrefix>lib/</classpathPrefix>
                             <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
-                            <mainClass>com.javaassistant.JVMTroubleshooter</mainClass>
+                            <mainClass>com.javaassistant.SupportBot</mainClass>
                         </manifest>
                     </archive>
                 </configuration>
@@ -121,7 +122,7 @@
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>3.2.0</version>
                 <configuration>
-                    <mainClass>com.javaassistant.JVMTroubleshooter</mainClass>
+                    <mainClass>com.javaassistant.SupportBot</mainClass>
                 </configuration>
             </plugin>
 

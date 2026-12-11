@@ -1,41 +1,38 @@
-# jtroubleshoot (slim)
+# Support bot (hello world)
 
-Analyzes one G1 GC log with an LLM running in Ollama. This branch keeps only what is needed to analyze
-`samples/g1_21_smallheap_fullgcs.log`. The full version is on `main`.
+One coordinator, two agents, two tools, built with LangChain4j and Ollama. Ask a question, and the LLM decides
+what to look at.
 
-## How it works
+| Who | What it does |
+|---|---|
+| Coordinator (LangChain4j supervisor) | The LLM picks the next agent and what to ask it, then writes the answer |
+| `LogAgent` | The LLM calls `searchLogs(text)` on `samples/app.log` |
+| `MetricsAgent` | The LLM calls `getMetric(name)` on `samples/metrics.csv` |
 
-1. Java parses the log, applies its rules and builds the prompt.
-2. One LangChain4j agent (`GCLogAgent`) gets the prompt. The LLM can call two tools, `fetchGcContext` and `computeGcView`.
-3. The LLM writes its interpretation.
-4. Java's quality gates decide whether the answer is shown or held back.
+The sample data is made up: a new job leaks database connections until requests fail.
 
-`DiagnosticAgentOrchestrator.analyze` runs these steps in order.
+## Run
 
-## Requirements
-
-- Java 25 and Maven 3.8+
-- [Ollama](https://ollama.com), with the model pulled: `ollama pull llama3.2`
-
-## Build and run
+Needs Java 25, Maven 3.8+ and [Ollama](https://ollama.com) with the model pulled (`ollama pull qwen3:8b`).
 
 ```bash
 mvn -q package -DskipTests
-./bin/jtroubleshoot analyze samples/g1_21_smallheap_fullgcs.log
-./bin/jtroubleshoot --model qwen3:8b analyze samples/g1_21_smallheap_fullgcs.log
+./bin/jtroubleshoot
+./bin/jtroubleshoot --model llama3.2 "Is the CPU overloaded?"
 ```
 
-The default model is `llama3.2`, or `OLLAMA_MODEL_NAME` if it is set. An answer that is shown is also saved as
-`report.json` in `target/analysis-reports/`.
+The coordinator may call at most five agents. `llama3.2` tends to use them all without writing a final answer, and
+then the last agent's reply is shown instead, so the default is `qwen3:8b`.
+
+Each step is printed: lines starting `LLM` are the model's decisions and text, lines starting `JAVA` are tool output.
+
+Start reading at `SupportBot.coordinator`, which wires everything together.
+
+## See the traffic
+
+`./compare-models.sh` asks several models the same question and logs every request and reply, including the raw HTTP,
+with a WHO DID WHAT list after each agent's answer. `./run-and-dump.sh` adds a thread dump every 30 seconds.
 
 Settings go in `jtroubleshoot.env`; see `jtroubleshoot.env.example`.
 
-## Scripts
-
-- `./compare-models.sh` runs the analysis with several models and logs every model call.
-- `./run-and-dump.sh` runs it once and takes a thread dump every 30 seconds.
-
-## Limits
-
-Code for other collectors, older log formats and other file types was removed. Another GC log may load, but its
-facts can be incomplete.
+Other branches: `slim` analyzes one GC log, and `main` is the full JVM troubleshooter.

@@ -13,8 +13,8 @@ import java.util.Objects;
 
 /**
  * Follows one conversation with the LLM, from the prompt to its interpretation, and records which steps were
- * Java's and which were the LLM's. A request with no AI message in it starts a new conversation. Assumes
- * conversations run one after another, as they do in DiagnosticAgentOrchestrator.
+ * Java's and which were the LLM's. A request that ends with a user message starts a new conversation, because
+ * a request that follows a tool call ends with the tool's result. Assumes agents run one after another.
  */
 final class ConversationTrail {
 
@@ -42,12 +42,20 @@ final class ConversationTrail {
         if (reply.hasToolExecutionRequests()) {
             return hasText(reply.text()) ? "LLM ASKED FOR TOOLS AND WROTE TEXT" : "LLM ASKED FOR TOOLS";
         }
+        if (choosesAgent(reply)) {
+            return "LLM CHOSE THE NEXT STEP";
+        }
         return hasText(reply.text()) ? "LLM INTERPRETATION" : "EMPTY REPLY";
+    }
+
+    /** The coordinator replies with JSON that names the next agent, or "done" with the final answer. */
+    private static boolean choosesAgent(AiMessage reply) {
+        return hasText(reply.text()) && reply.text().contains("\"agentName\"");
     }
 
     void sending(ChatRequest request) {
         List<ChatMessage> messages = request.messages();
-        if (messages.stream().noneMatch(AiMessage.class::isInstance)) {
+        if (messages.getLast() instanceof UserMessage) {
             startConversation(messages);
         }
         // Only the results after the last AI message are new in this request.
@@ -117,6 +125,10 @@ final class ConversationTrail {
         if (reply == null || !hasText(reply.text())) {
             steps.add("LLM   sent an empty reply (exchange " + exchange + ")");
             return null;
+        }
+
+        if (choosesAgent(reply)) {
+            return "  LLM   chose the next step: " + flatten(reply.text()) + "\n";
         }
 
         steps.add("LLM   wrote its interpretation: " + reply.text().length() + " characters (exchange " + exchange + ")");

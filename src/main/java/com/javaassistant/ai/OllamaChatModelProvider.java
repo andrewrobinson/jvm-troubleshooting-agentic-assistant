@@ -11,7 +11,7 @@ public final class OllamaChatModelProvider {
 
     public static final String PROVIDER_ID = "OLLAMA";
     public static final String DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434";
-    public static final String DEFAULT_MODEL_NAME = "llama3.2";
+    public static final String DEFAULT_MODEL_NAME = "qwen3:8b";
     public static final int DEFAULT_CONTEXT_WINDOW_TOKENS = 16384;
     // Local models can take minutes to read a full diagnostic prompt.
     static final int DEFAULT_TIMEOUT_SECONDS = 300;

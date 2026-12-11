@@ -1,12 +1,7 @@
-package com.javaassistant.orchestration;
+package com.javaassistant.ai;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.javaassistant.DiagnosticRuntimeFactory;
-import com.javaassistant.ai.ConfiguredChatModel;
-import com.javaassistant.ai.LoggingChatModel;
-import com.javaassistant.ai.ModelTrafficLog;
-import com.javaassistant.ingest.ArtifactLoader;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
@@ -19,7 +14,6 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -29,52 +23,34 @@ class ToolOutputVersusInterpretationLogTest {
     private static final String ONLY_TOOL_CALLS = "Before its interpretation, the LLM returned nothing but tool calls";
     private static final String ONLY_REQUESTED = "Java ran only tools the LLM had asked for";
     private static final String EXACT_RESULTS = "Every tool result the LLM received is exactly what Java produced";
-    private static final String NO_EARLIER_TEXT = "The prompt quotes no earlier LLM interpretation";
 
     @TempDir
     Path tempDir;
 
-    @AfterEach
-    void clearListener() {
-        AgentToolRuntime.setToolOutputListener(null);
-    }
-
     @Test
-    void analyzeRunsToolsInJavaBeforeTheOnlyInterpretation() throws Exception {
+    void marksTheCoordinatorsChoiceOfAgent() throws Exception {
         Path file = tempDir.resolve("model.log");
-        ChatModel llm = replies(
-            AiMessage.from(List.of(
-                call("call-1", "fetchGcContext", "gcId=45"),
-                call("call-2", "computeGcView", "recovery-summary")
-            )),
-            AiMessage.from("Summary: the heap may be too small.")
-        );
-        try (LoggingChatModel model = logging(llm, file)) {
-            DiagnosticRuntimeFactory
-                .diagnosticAgentOrchestrator(new ConfiguredChatModel(model, "TEST", "Test", "fake-model", "fake", 16384))
-                .analyze(new ArtifactLoader().load(Path.of("samples/g1_21_smallheap_fullgcs.log")));
+        try (LoggingChatModel model = logging(replies(AiMessage.from("{\"agentName\": \"logAgent\"}")), file)) {
+            model.chat(ChatRequest.builder().messages(UserMessage.from("Why?")).build());
         }
 
         String log = Files.readString(file);
-        assertInOrder(log,
-            "RECEIVED FROM LLM  exchange 1 | LLM ASKED FOR TOOLS |",
-            "JAVA TOOL OUTPUT  fetchGcContext",
-            "JAVA TOOL OUTPUT  computeGcView",
-            "TOOL RESULT from fetchGcContext: exactly the JAVA TOOL OUTPUT logged above",
-            "TOOL RESULT from computeGcView: exactly the JAVA TOOL OUTPUT logged above",
-            "RECEIVED FROM LLM  exchange 2 | LLM INTERPRETATION |",
-            "WHO DID WHAT  up to exchange 2",
-            "1. JAVA  wrote the prompt",
-            "2. LLM   asked for fetchGcContext",
-            "3. LLM   asked for computeGcView",
-            "4. JAVA  ran fetchGcContext",
-            "5. JAVA  ran computeGcView",
-            "6. LLM   wrote its interpretation",
-            "YES  " + ONLY_TOOL_CALLS,
-            "YES  " + ONLY_REQUESTED,
-            "YES  " + EXACT_RESULTS,
-            "YES  " + NO_EARLIER_TEXT
-        );
+        assertTrue(log.contains("| LLM CHOSE THE NEXT STEP |"), log);
+        assertTrue(log.contains("LLM   chose the next step: {\"agentName\": \"logAgent\"}"), log);
+    }
+
+    @Test
+    void startsAgainWhenAPromptFollowsEarlierMessages() throws Exception {
+        Path file = tempDir.resolve("model.log");
+        AiMessage first = AiMessage.from("Summary: the pool is full");
+        try (LoggingChatModel model = logging(replies(first, AiMessage.from("Summary: done")), file)) {
+            model.chat(ChatRequest.builder().messages(UserMessage.from("Analyze.")).build());
+            model.chat(ChatRequest.builder().messages(UserMessage.from("Analyze."), first, UserMessage.from("And now?")).build());
+        }
+
+        String last = Files.readString(file).split("WHO DID WHAT")[2];
+        assertTrue(last.contains("1. JAVA  wrote the prompt: 3 messages, quoting an earlier LLM interpretation"), last);
+        assertTrue(last.contains("2. LLM   wrote its interpretation"), last);
     }
 
     @Test
@@ -90,7 +66,7 @@ class ToolOutputVersusInterpretationLogTest {
     void saysNoWhenAToolResultIsNotWhatJavaProduced() throws Exception {
         String log = runByHand(AiMessage.from(List.of(call())), "changed output");
 
-        assertTrue(log.contains("NO   " + EXACT_RESULTS + " (computeGcView)"), log);
+        assertTrue(log.contains("NO   " + EXACT_RESULTS + " (getMetric)"), log);
         assertTrue(log.contains("YES  " + ONLY_TOOL_CALLS), log);
     }
 
@@ -98,7 +74,7 @@ class ToolOutputVersusInterpretationLogTest {
     void saysNoWhenJavaRunsAToolTheLlmDidNotAskFor() throws Exception {
         Path file = tempDir.resolve("model.log");
         try (LoggingChatModel model = logging(replies(AiMessage.from("Summary: done")), file)) {
-            model.toolRan("computeGcView", "", "summary", "earlier output");
+            model.toolRan("getMetric", "summary", "earlier output");
             model.chat(ChatRequest.builder().messages(UserMessage.from("Analyze.")).build());
         }
         assertTrue(Files.readString(file).contains("NOT asked for by the LLM"));
@@ -106,12 +82,12 @@ class ToolOutputVersusInterpretationLogTest {
         Path second = tempDir.resolve("second.log");
         try (LoggingChatModel model = logging(replies(AiMessage.from(List.of(call())), AiMessage.from("Summary: done")), second)) {
             model.chat(ChatRequest.builder().messages(UserMessage.from("Analyze.")).build());
-            model.toolRan("computeGcView", "", "summary", "real output");
-            model.toolRan("fetchGcContext", "", "", "extra output");
+            model.toolRan("getMetric", "summary", "real output");
+            model.toolRan("searchLogs", "", "extra output");
             model.chat(followUp(AiMessage.from(List.of(call())), "real output"));
         }
         String log = Files.readString(second);
-        assertTrue(log.contains("NO   " + ONLY_REQUESTED + " (fetchGcContext)"), log);
+        assertTrue(log.contains("NO   " + ONLY_REQUESTED + " (searchLogs)"), log);
     }
 
     /** One tool call, then an interpretation, with the tool result sent back given by the test. */
@@ -119,7 +95,7 @@ class ToolOutputVersusInterpretationLogTest {
         Path file = tempDir.resolve("model.log");
         try (LoggingChatModel model = logging(replies(firstReply, AiMessage.from("Summary: done")), file)) {
             model.chat(ChatRequest.builder().messages(UserMessage.from("Analyze.")).build());
-            model.toolRan("computeGcView", "", "summary", "real output");
+            model.toolRan("getMetric", "summary", "real output");
             model.chat(followUp(firstReply, resultSentBack));
         }
         return Files.readString(file);
@@ -127,16 +103,12 @@ class ToolOutputVersusInterpretationLogTest {
 
     private static ChatRequest followUp(AiMessage firstReply, String result) {
         return ChatRequest.builder()
-            .messages(UserMessage.from("Analyze."), firstReply, ToolExecutionResultMessage.from("call-1", "computeGcView", result))
+            .messages(UserMessage.from("Analyze."), firstReply, ToolExecutionResultMessage.from("call-1", "getMetric", result))
             .build();
     }
 
     private static ToolExecutionRequest call() {
-        return call("call-1", "computeGcView", "summary");
-    }
-
-    private static ToolExecutionRequest call(String id, String tool, String request) {
-        return ToolExecutionRequest.builder().id(id).name(tool).arguments("{\"arg0\":\"\",\"arg1\":\"" + request + "\"}").build();
+        return ToolExecutionRequest.builder().id("call-1").name("getMetric").arguments("{\"name\":\"cpu_percent\"}").build();
     }
 
     private static ChatModel replies(AiMessage... replies) {
@@ -150,17 +122,6 @@ class ToolOutputVersusInterpretationLogTest {
     }
 
     private static LoggingChatModel logging(ChatModel delegate, Path file) throws Exception {
-        LoggingChatModel model = LoggingChatModel.wrap(delegate, ModelTrafficLog.open(file), "Test", "fake-model");
-        AgentToolRuntime.setToolOutputListener(model::toolRan);
-        return model;
-    }
-
-    private static void assertInOrder(String log, String... parts) {
-        int from = 0;
-        for (String part : parts) {
-            int at = log.indexOf(part, from);
-            assertTrue(at >= 0, "Missing, or out of order: " + part + "\n" + log);
-            from = at + part.length();
-        }
+        return LoggingChatModel.wrap(delegate, ModelTrafficLog.open(file), "Test", "fake-model");
     }
 }

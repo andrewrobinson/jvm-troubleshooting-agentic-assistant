@@ -23,7 +23,7 @@ import java.util.Set;
 
 /**
  * Wraps a chat model and writes every request and response to the model traffic log
- * ({@link ModelTrafficLog}). Turned on with JTROUBLESHOOT_MODEL_LOG=true; see JVMTroubleshooter.
+ * ({@link ModelTrafficLog}). Turned on with JTROUBLESHOOT_MODEL_LOG=true; see SupportBot.
  *
  * <p>Each exchange is a timestamped "SENDING TO LLM" line followed by the messages sent,
  * then a timestamped "RECEIVED FROM LLM" line followed by the reply. Each multi-line text is
@@ -31,8 +31,8 @@ import java.util.Set;
  * already logged in an earlier request are named but not repeated.
  *
  * <p>The log also says who produced each part. Tool output is logged as "JAVA TOOL OUTPUT" when the
- * Java method runs (see {@link #toolRan}), and each reply is marked as a request for tools or as the
- * LLM's interpretation. After each interpretation, a "WHO DID WHAT" block lists the steps that led to
+ * Java method runs (see {@link #toolRan}), and each reply is marked as a request for tools, as the
+ * coordinator's choice of the next agent, or as the LLM's interpretation. After each interpretation, a "WHO DID WHAT" block lists the steps that led to
  * it, with checks made from what was actually sent, run and received ({@link ConversationTrail}).
  */
 public final class LoggingChatModel implements ChatModel, AutoCloseable {
@@ -65,11 +65,10 @@ public final class LoggingChatModel implements ChatModel, AutoCloseable {
     }
 
     /** Logs the output of a Java tool method at the moment it runs, before it is sent to the LLM. */
-    public synchronized void toolRan(String toolName, String artifactRef, String request, String output) {
+    public synchronized void toolRan(String toolName, String arguments, String output) {
         boolean askedFor = trail.toolRan(toolName, output);
         log.write(now() + "  JAVA TOOL OUTPUT  " + toolName
-            + " | artifactRef: " + artifactRef + " | request: " + request
-            + " | " + (askedFor ? "asked for by the LLM in exchange " + exchangeCount : "NOT asked for by the LLM") + "\n"
+            + " | arguments: " + arguments + " | " + (askedFor ? "asked for by the LLM in exchange " + exchangeCount : "NOT asked for by the LLM") + "\n"
             + quoted(output) + "\n");
     }
 
@@ -126,7 +125,7 @@ public final class LoggingChatModel implements ChatModel, AutoCloseable {
             try {
                 closeable.close();
             } catch (Exception ignored) {
-                // Best-effort cleanup, as in ConfiguredChatModel.closeQuietly.
+                // Best-effort cleanup, as the run is over.
             }
         }
     }

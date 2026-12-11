@@ -1,6 +1,5 @@
 package com.javaassistant.ai;
 
-import com.javaassistant.diagnostics.ModelExecutionTraceability;
 import dev.langchain4j.model.chat.ChatModel;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -19,17 +18,6 @@ public record ConfiguredChatModel(
 ) {
 
     private static final Pattern FAMILY_PATTERN = Pattern.compile("^([a-z]+\\d*)(?:[._-]\\d.*)?$");
-
-    public ModelExecutionTraceability executionTraceability(String templateId, String templateVersion) {
-        return new ModelExecutionTraceability(
-            providerId,
-            providerLabel,
-            modelName,
-            modelFamily,
-            templateId,
-            templateVersion
-        );
-    }
 
     public static String inferModelFamily(String modelName) {
         if (modelName == null || modelName.isBlank()) {
