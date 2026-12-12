@@ -1,0 +1,8 @@
+# The questions repeat-runs.sh asks. One per line: expected codes | where codes may come from | question
+#   expected codes  the codes a right answer names, or "none" for an answer that should name no code
+#   from            log: a code in the answer counts only if a searchLogs result contained it
+#                   any: it may also come from the catalogue tools or the question itself
+ORD-5031 DB-2104 | log | Why are requests to orders-service failing?
+DB-2104 | any | What does DB-2104 mean and how do I fix it?
+DB-2104 | any | Requests hang and nobody closes their database connections. Which error code is that?
+none | any | Is the CPU overloaded?
