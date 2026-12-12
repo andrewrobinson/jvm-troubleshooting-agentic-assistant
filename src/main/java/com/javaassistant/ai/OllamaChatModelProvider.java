@@ -42,7 +42,9 @@ public final class OllamaChatModelProvider {
             "OLLAMA_MAX_OUTPUT_TOKENS",
             compactLocalModel ? COMPACT_LOCAL_MAX_OUTPUT_TOKENS : DEFAULT_MAX_OUTPUT_TOKENS
         );
-        double temperature = compactLocalModel ? COMPACT_LOCAL_TEMPERATURE : DEFAULT_TEMPERATURE;
+        double temperature = resolveTemperature(compactLocalModel ? COMPACT_LOCAL_TEMPERATURE : DEFAULT_TEMPERATURE);
+        String seed = EnvConfig.getOrDefault("OLLAMA_SEED", "").strip();
+        String topK = EnvConfig.getOrDefault("OLLAMA_TOP_K", "").strip();
 
         try {
             return new ConfiguredChatModel(
@@ -50,6 +52,9 @@ public final class OllamaChatModelProvider {
                     .baseUrl(baseUrl)
                     .modelName(modelName)
                     .temperature(temperature)
+                    // Unset means Ollama's own default: a random seed and topK 40.
+                    .seed(seed.isEmpty() ? null : Integer.parseInt(seed))
+                    .topK(topK.isEmpty() ? null : Integer.parseInt(topK))
                     .numPredict(maxOutputTokens)
                     // Without this, Ollama uses its own small default context and silently drops most of the prompt.
                     .numCtx(contextWindowTokens)
@@ -69,6 +74,12 @@ public final class OllamaChatModelProvider {
         } catch (Exception e) {
             throw new RuntimeException("Failed to create Ollama Chat Model", e);
         }
+    }
+
+    /** OLLAMA_TEMPERATURE, or the given default. 0 always picks the most likely next word. */
+    static double resolveTemperature(double defaultTemperature) {
+        String value = EnvConfig.getOrDefault("OLLAMA_TEMPERATURE", "").strip();
+        return value.isEmpty() ? defaultTemperature : Double.parseDouble(value);
     }
 
     /** The model that turns text into vectors: OLLAMA_EMBEDDING_MODEL_NAME, or nomic-embed-text. */

@@ -7,6 +7,8 @@ import com.javaassistant.ai.OllamaChatModelProvider;
 import dev.langchain4j.agentic.AgenticServices;
 import dev.langchain4j.agentic.supervisor.SupervisorAgent;
 import dev.langchain4j.agentic.supervisor.SupervisorResponseStrategy;
+import dev.langchain4j.memory.chat.ChatMemoryProvider;
+import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -44,21 +46,25 @@ public final class SupportBot {
             OllamaChatModelProvider.createEmbeddingModel(),
             Double.parseDouble(EnvConfig.getOrDefault("ERROR_CODE_MIN_SCORE", "0.78").strip())
         );
-        SupervisorAgent coordinator = coordinator(createModel(modelName), dataFolder, errorCodes, System.out);
+        boolean agentMemory = Boolean.parseBoolean(EnvConfig.getOrDefault("JTROUBLESHOOT_AGENT_MEMORY", "true").strip());
+        SupervisorAgent coordinator = coordinator(createModel(modelName), dataFolder, errorCodes, agentMemory, System.out);
         System.out.println("Answer:\n" + coordinator.invoke(question));
     }
 
     /** Wires the bot together. The data folder holds app.log and metrics.csv. */
-    static SupervisorAgent coordinator(ChatModel model, Path dataFolder, ErrorCodeTools errorCodes, PrintStream steps)
-        throws IOException {
+    static SupervisorAgent coordinator(
+        ChatModel model, Path dataFolder, ErrorCodeTools errorCodes, boolean agentMemory, PrintStream steps
+    ) throws IOException {
         StepPrinter printer = new StepPrinter(steps, model instanceof LoggingChatModel log ? log : null);
         LogAgent logAgent = AgenticServices.agentBuilder(LogAgent.class)
             .chatModel(model)
+            .chatMemoryProvider(agentMemory(agentMemory))
             .tools(new LogTools(dataFolder.resolve("app.log")), errorCodes)
             .listener(printer)
             .build();
         MetricsAgent metricsAgent = AgenticServices.agentBuilder(MetricsAgent.class)
             .chatModel(model)
+            .chatMemoryProvider(agentMemory(agentMemory))
             .tools(new MetricsTools(dataFolder.resolve("metrics.csv")))
             .listener(printer)
             .build();
@@ -73,6 +79,14 @@ public final class SupportBot {
             .maxAgentsInvocations(5)
             .responseStrategy(SupervisorResponseStrategy.SUMMARY)
             .build();
+    }
+
+    /**
+     * With memory, each agent remembers its last 20 messages, so a second call to it includes its first answer.
+     * Without (JTROUBLESHOOT_AGENT_MEMORY=false), each call sees only the coordinator's question and its own tool results.
+     */
+    private static ChatMemoryProvider agentMemory(boolean on) {
+        return on ? memoryId -> MessageWindowChatMemory.withMaxMessages(20) : null;
     }
 
     /** The Ollama model, wrapped in a logger when JTROUBLESHOOT_MODEL_LOG or JTROUBLESHOOT_HTTP_LOG is true. */

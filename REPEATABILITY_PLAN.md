@@ -88,6 +88,24 @@ Where: `OllamaChatModelProvider.createChatModel`. Settings: `OLLAMA_TEMPERATURE`
 Expect: far fewer distinct paths, maybe one. It won't make the answers more correct, only the same each time:
 a model that invents a code may now invent it on every run.
 
+Run on 2026-12-12 with temperature 0, seed 42 and topK 1, in `target/repeat/20261212-224727/`.
+
+- **Both models became fully repeatable.** Every question took one path in all 5 runs, and the answers were word
+  for word the same (llama3.2 differed once, in question 4).
+- **qwen3:8b also got 20 out of 20 right.** Its most likely path happens to be the right one, including DB-2104 in
+  question 1, which it missed twice in the baseline.
+- **llama3.2 is now wrong the same way every time.** Question 1 named ORD-5040, a code from the catalogue that never
+  happened, in all 5 runs. Question 4 blamed the CPU on ORD-5031, ORD-3002 and JVM-9001 in all 5.
+- **llama3.2 failed question 2 every time, in a loop.** It sent the same `searchLogs` call, with a regex that matches
+  nothing, 100 times in a row, until LangChain4j's limit of 100 tool calls stopped it with an error. The agent's
+  memory keeps the last 20 messages, so the model kept seeing the same window, and with temperature 0 the same window
+  always gives the same call. Some randomness had been getting it out of such loops.
+- **llama3.2 copies examples from tool descriptions.** Most of its `searchErrorCodes` calls, in E0 too, used
+  "requests time out waiting for the database", which is the example in the parameter's description.
+
+The times are lower than E0's in both E1 and E2, though E2 changes nothing about sampling, so the difference is more
+likely Ollama's state (which models were loaded) than the settings. Compare times only within one session.
+
 ### E2. No chat memory between agent calls
 
 Now each agent keeps the last 20 messages, so its second call includes its first answer and an earlier mistake is
@@ -97,6 +115,17 @@ Where: the `@ChatMemoryProviderSupplier` methods in `LogAgent` and `MetricsAgent
 
 Expect: fewer "quoting an earlier LLM interpretation" lines in WHO DID WHAT. The coordinator may ask the same
 thing twice, because the agent no longer remembers answering it.
+
+Run on 2026-12-12, with the default sampling settings, in `target/repeat/20261212-231157/`.
+
+- **Memory makes no difference to qwen3:8b**, because it calls each agent only once per question, so there is never
+  an earlier answer to remember. Its results differ from E0 only by chance: question 1 was right 1 time in 5 here
+  and 3 in E0, with the same path every time. That is the spread of answers sampling alone gives.
+- **For llama3.2 it changed little:** 17 paths instead of 18, 8 right as before, and 1 run with an unsupported code
+  instead of 2. It still calls the same agents again and again; without memory, each call starts afresh but the
+  coordinator's questions still pile up.
+- Memory matters only to a model that calls one agent several times. It still makes sense to turn it off in E6
+  if it's needed to break loops like E1's, since a loop needs the model to see the same messages each time.
 
 ### E3. Fewer tool choices
 
@@ -150,10 +179,10 @@ Fill in one row per experiment and model, totalled over the four questions (20 r
 |---|---|---|---|---|---|---|---|
 | E0 baseline | qwen3:8b | 5 | 11 | 18/20 | 0 | 20/20 | 35.5 s |
 | E0 baseline | llama3.2 | 18 | 20 | 8/20 | 2 | 7/20 | 34 s |
-| E1 settings | qwen3:8b | | | | | | |
-| E1 settings | llama3.2 | | | | | | |
-| E2 no memory | qwen3:8b | | | | | | |
-| E2 no memory | llama3.2 | | | | | | |
+| E1 settings | qwen3:8b | 4 | 4 | 20/20 | 0 | 20/20 | 22 s |
+| E1 settings | llama3.2 | 4 | 5 | 5/20 | 5 | 15/20 | 23 s |
+| E2 no memory | qwen3:8b | 4 | 11 | 16/20 | 0 | 20/20 | 24.5 s |
+| E2 no memory | llama3.2 | 17 | 19 | 8/20 | 1 | 7/20 | 21.5 s |
 | E3a no catalogue search | qwen3:8b | | | | | | |
 | E3a no catalogue search | llama3.2 | | | | | | |
 | E3b codes explained in log results | qwen3:8b | | | | | | |

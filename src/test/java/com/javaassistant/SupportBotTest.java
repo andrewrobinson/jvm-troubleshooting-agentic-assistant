@@ -58,7 +58,7 @@ class SupportBotTest {
 
         String answer;
         try (LoggingChatModel model = LoggingChatModel.wrap(scripted, ModelTrafficLog.open(logFile), "Test", "fake-model")) {
-            answer = SupportBot.coordinator(model, SAMPLES, errorCodes(), new PrintStream(steps)).invoke("Why do requests fail?");
+            answer = SupportBot.coordinator(model, SAMPLES, errorCodes(), true, new PrintStream(steps)).invoke("Why do requests fail?");
         }
 
         assertEquals("The pool is full.", answer);
@@ -71,6 +71,36 @@ class SupportBotTest {
         assertEquals(3, log.split("\\| LLM CHOSE THE NEXT STEP").length - 1, log);
         assertEquals(2, log.split("YES  Every tool result the LLM received is exactly what Java produced").length - 1, log);
         assertEquals(2, log.split("YES  Java ran only tools the LLM had asked for").length - 1, log);
+    }
+
+    /** The log agent is asked twice. With memory, its second call includes the first; without, it starts afresh. */
+    @Test
+    void agentMemoryCarriesAnAgentsEarlierAnswerIntoItsNextCall() throws Exception {
+        assertEquals(List.of(2, 4), messagesSentToTheLogAgent(true));
+        assertEquals(List.of(2, 2), messagesSentToTheLogAgent(false));
+    }
+
+    private static List<Integer> messagesSentToTheLogAgent(boolean agentMemory) throws Exception {
+        List<Integer> sizes = new ArrayList<>();
+        Deque<AiMessage> replies = new ArrayDeque<>(List.of(
+            AiMessage.from("{\"agentName\": \"logAgent\", \"arguments\": {\"logQuestion\": \"Any errors?\"}}"),
+            AiMessage.from("Three errors."),
+            AiMessage.from("{\"agentName\": \"logAgent\", \"arguments\": {\"logQuestion\": \"Any warnings?\"}}"),
+            AiMessage.from("Three warnings."),
+            AiMessage.from("{\"agentName\": \"done\", \"arguments\": {\"response\": \"Done.\"}}")
+        ));
+        ChatModel scripted = new ChatModel() {
+            @Override
+            public ChatResponse doChat(ChatRequest request) {
+                if (request.toolSpecifications() != null && !request.toolSpecifications().isEmpty()) {
+                    sizes.add(request.messages().size());
+                }
+                return ChatResponse.builder().aiMessage(replies.removeFirst()).build();
+            }
+        };
+        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), agentMemory, new PrintStream(new ByteArrayOutputStream()))
+            .invoke("What is in the log?");
+        return sizes;
     }
 
     @Test
