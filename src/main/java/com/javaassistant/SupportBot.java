@@ -14,7 +14,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 /**
- * A hello-world support bot: one coordinator, two agents, one tool each.
+ * A hello-world support bot: one coordinator and two agents. The log agent searches the log and an error code
+ * catalogue; the metrics agent reads the dashboard metrics.
  * The LLM decides which agent to call, what to ask it, and which tool arguments to use.
  */
 public final class SupportBot {
@@ -42,12 +43,12 @@ public final class SupportBot {
         System.out.println("Answer:\n" + coordinator.invoke(question));
     }
 
-    /** Wires the bot together. The data folder holds app.log and metrics.csv. */
+    /** Wires the bot together. The data folder holds app.log, error-codes.json and metrics.csv. */
     static SupervisorAgent coordinator(ChatModel model, Path dataFolder, PrintStream steps) throws IOException {
         StepPrinter printer = new StepPrinter(steps, model instanceof LoggingChatModel log ? log : null);
         LogAgent logAgent = AgenticServices.agentBuilder(LogAgent.class)
             .chatModel(model)
-            .tools(new LogTools(dataFolder.resolve("app.log")))
+            .tools(new LogTools(dataFolder.resolve("app.log")), new ErrorCodeTools(dataFolder.resolve("error-codes.json")))
             .listener(printer)
             .build();
         MetricsAgent metricsAgent = AgenticServices.agentBuilder(MetricsAgent.class)
@@ -61,7 +62,7 @@ public final class SupportBot {
             .supervisorContext("""
                 You coordinate a support investigation. Ask each agent a short question in plain words.
                 When you have what you need, finish with a response that answers the user: the likely cause,
-                the evidence from the log and the metrics, and what to do next.
+                the evidence from the log, its error codes and the metrics, and what to do next.
                 """)
             .maxAgentsInvocations(5)
             .responseStrategy(SupervisorResponseStrategy.SUMMARY)

@@ -1,15 +1,19 @@
 # Support bot (hello world)
 
-One coordinator, two agents, two tools, built with LangChain4j and Ollama. Ask a question, and the LLM decides
+One coordinator, two agents, four tools, built with LangChain4j and Ollama. Ask a question, and the LLM decides
 what to look at.
 
 | Who | What it does |
 |---|---|
 | Coordinator (LangChain4j supervisor) | The LLM picks the next agent and what to ask it, then writes the answer |
-| `LogAgent` | The LLM calls `searchLogs(text)` on `samples/app.log` |
+| `LogAgent` | The LLM calls `searchLogs(pattern)` on `samples/app.log`, with a regular expression, and looks up the error codes it finds with `lookupErrorCode(code)`, or finds codes by description with `searchErrorCodes(words)`, in `samples/error-codes.json` |
 | `MetricsAgent` | The LLM calls `getMetric(name)` on `samples/metrics.csv` |
 
 The sample data is made up: a new job leaks database connections until requests fail.
+
+`searchErrorCodes` is the smallest form of retrieval (RAG): Java picks the catalogue entries that share the most words
+with the description, and the LLM reads them. Embeddings could replace the word matching later; the tool would stay
+the same for the LLM.
 
 ## Run
 
@@ -19,6 +23,7 @@ Needs Java 25, Maven 3.8+ and [Ollama](https://ollama.com) with the model pulled
 mvn -q package -DskipTests
 ./bin/jtroubleshoot
 ./bin/jtroubleshoot --model llama3.2 "Is the CPU overloaded?"
+./bin/jtroubleshoot "What does DB-2104 mean and how do I fix it?"
 ```
 
 The coordinator may call at most five agents. `llama3.2` tends to use them all without writing a final answer, and

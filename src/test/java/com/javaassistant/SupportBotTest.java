@@ -32,7 +32,8 @@ class SupportBotTest {
         List<String> toolResults = new ArrayList<>();
         Deque<AiMessage> replies = new ArrayDeque<>(List.of(
             AiMessage.from("{\"agentName\": \"logAgent\", \"arguments\": {\"logQuestion\": \"Any errors?\"}}"),
-            toolCall("searchLogs", "{\"text\": \"ERROR\"}"),
+            toolCall("searchLogs", "{\"pattern\": \"ERROR\"}"),
+            toolCall("lookupErrorCode", "{\"code\": \"ORD-5031\"}"),
             AiMessage.from("Connections run out."),
             AiMessage.from("{\"agentName\": \"metricsAgent\", \"arguments\": {\"metricsQuestion\": \"Is the pool full?\"}}"),
             toolCall("getMetric", "{\"name\": \"db_connections_in_use\"}"),
@@ -57,8 +58,9 @@ class SupportBotTest {
         }
 
         assertEquals("The pool is full.", answer);
-        assertTrue(toolResults.get(0).contains("Connection is not available"), toolResults.toString());
-        assertEquals("db_connections_in_use: 14:00=2 14:02=3 14:04=7 14:06=10 14:08=10", toolResults.get(1));
+        assertTrue(toolResults.get(0).endsWith("Error codes in these lines: ORD-5031"), toolResults.toString());
+        assertTrue(toolResults.get(1).startsWith("ORD-5031 (ERROR, orders-service): Connection pool exhausted"), toolResults.toString());
+        assertEquals("db_connections_in_use: 14:00=2 14:02=3 14:04=7 14:06=10 14:08=10", toolResults.get(2));
         assertTrue(steps.toString().contains("LLM   calls tool getMetric"), steps.toString());
 
         String log = Files.readString(logFile);
@@ -68,8 +70,28 @@ class SupportBotTest {
     }
 
     @Test
+    void searchLogsTakesARegularExpressionAndListsTheErrorCodes() throws Exception {
+        LogTools tools = new LogTools(SAMPLES.resolve("app.log"));
+        String warnings = tools.searchLogs("did not close|slow request");
+        assertEquals(4, warnings.lines().count(), warnings);
+        assertTrue(warnings.endsWith("Error codes in these lines: DB-2104, ORD-3002"), warnings);
+        assertTrue(tools.searchLogs("timed out after \\d+ms").contains("ORD-5031"));
+        assertTrue(tools.searchLogs("[ORD-5031").contains("ORD-5031"), "an invalid regex is searched as plain text");
+    }
+
+    @Test
+    void errorCodesCanBeLookedUpOrFoundByDescription() throws Exception {
+        ErrorCodeTools tools = new ErrorCodeTools(SAMPLES.resolve("error-codes.json"));
+        assertTrue(tools.lookupErrorCode("[db-2104]").startsWith("DB-2104 (WARN, database): Connection not returned to the pool"));
+        assertTrue(tools.lookupErrorCode("XYZ-1").startsWith("There is no error code"));
+        String found = tools.searchErrorCodes("connection leak in the pool");
+        assertTrue(found.startsWith("DB-2104"), found);
+        assertTrue(tools.searchErrorCodes("zebra").startsWith("No error code matches"));
+    }
+
+    @Test
     void toolsExplainAnArgumentThatMatchesNothing() throws Exception {
-        assertTrue(new LogTools(SAMPLES.resolve("app.log")).searchLogs("no such text").startsWith("No log line contains"));
+        assertTrue(new LogTools(SAMPLES.resolve("app.log")).searchLogs("no such text").startsWith("No log line matches"));
         assertTrue(new MetricsTools(SAMPLES.resolve("metrics.csv")).getMetric("disk").contains("Available: request_latency_ms"));
     }
 
