@@ -1,17 +1,20 @@
 package com.javaassistant.ai;
 
 import com.javaassistant.EnvConfig;
+import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.ollama.OllamaChatModel;
+import dev.langchain4j.model.ollama.OllamaEmbeddingModel;
 import java.time.Duration;
 
 /**
- * Builds the Ollama chat model from the OLLAMA_ settings.
+ * Builds the Ollama chat and embedding models from the OLLAMA_ settings.
  */
 public final class OllamaChatModelProvider {
 
     public static final String PROVIDER_ID = "OLLAMA";
     public static final String DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434";
     public static final String DEFAULT_MODEL_NAME = "qwen3:8b";
+    public static final String DEFAULT_EMBEDDING_MODEL_NAME = "nomic-embed-text";
     public static final int DEFAULT_CONTEXT_WINDOW_TOKENS = 16384;
     // Local models can take minutes to read a full diagnostic prompt.
     static final int DEFAULT_TIMEOUT_SECONDS = 300;
@@ -66,6 +69,16 @@ public final class OllamaChatModelProvider {
         } catch (Exception e) {
             throw new RuntimeException("Failed to create Ollama Chat Model", e);
         }
+    }
+
+    /** The model that turns text into vectors: OLLAMA_EMBEDDING_MODEL_NAME, or nomic-embed-text. */
+    public static EmbeddingModel createEmbeddingModel() {
+        return OllamaEmbeddingModel.builder()
+            .baseUrl(EnvConfig.getOrDefault("OLLAMA_BASE_URL", DEFAULT_OLLAMA_BASE_URL))
+            .modelName(EnvConfig.getOrDefault("OLLAMA_EMBEDDING_MODEL_NAME", DEFAULT_EMBEDDING_MODEL_NAME).strip())
+            .timeout(resolveTimeout())
+            .maxRetries(1)
+            .build();
     }
 
     /**

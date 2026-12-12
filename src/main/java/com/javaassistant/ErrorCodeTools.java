@@ -4,23 +4,34 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
+import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.store.embedding.EmbeddingMatch;
+import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
+import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Two tools over a catalogue of error codes: look one up by its code, or find codes by describing a problem.
- * The search is simple keyword retrieval, the smallest form of RAG: Java picks the entries, the LLM reads them.
+ * Two tools over a catalogue of error codes.
+ * <ul>
+ *   <li>lookupErrorCode: the code is known, so a regex finds it and the match is exact.</li>
+ *   <li>searchErrorCodes: only a description is known, so this is retrieval (RAG). Java embeds each entry and the
+ *   description as vectors, and returns the entries whose meaning is closest. The LLM reads them.</li>
+ * </ul>
  */
 public class ErrorCodeTools {
 
     private static final int MAX_RESULTS = 3;
-    private static final Set<String> IGNORED_WORDS = Set.of("a", "an", "the", "is", "are", "of", "to", "in", "for", "and", "or", "not", "why", "what");
+    /** A code such as ORD-5031, also inside [ORD-5031] or "what is ord-5031?". */
+    private static final Pattern CODE = Pattern.compile("\\b([A-Z]+-\\d{4})\\b", Pattern.CASE_INSENSITIVE);
 
     public record ErrorCode(String code, String service, String severity, String title, String cause, String fix) {
 
@@ -28,46 +39,71 @@ public class ErrorCodeTools {
             return code + " (" + severity + ", " + service + "): " + title + "\n  Cause: " + cause + "\n  Fix: " + fix;
         }
 
-        String searchableText() {
-            return String.join(" ", code, service, title, cause, fix).toLowerCase(Locale.ROOT);
+        /** The text that gets embedded: what goes wrong. The prefix is what nomic-embed-text expects for stored text. */
+        String meaning() {
+            return "search_document: " + title + ". " + cause;
         }
     }
 
-    private final List<ErrorCode> codes;
+    private final Map<String, ErrorCode> codes = new LinkedHashMap<>();
+    private final EmbeddingModel embeddingModel;
+    private final double minScore;
+    private InMemoryEmbeddingStore<TextSegment> store;
 
-    public ErrorCodeTools(Path jsonFile) throws IOException {
-        codes = new ObjectMapper().readValue(jsonFile.toFile(), new TypeReference<List<ErrorCode>>() { });
+    /**
+     * @param minScore how close a match must be, from 0 to 1, where 1 is the same meaning. The in-memory store turns
+     *                 cosine similarity c into (c + 1) / 2, so unrelated text scores well above 0: with nomic-embed-text,
+     *                 "zebra" scored about 0.72 against every entry, and right answers 0.81 to 0.86.
+     */
+    public ErrorCodeTools(Path jsonFile, EmbeddingModel embeddingModel, double minScore) throws IOException {
+        for (ErrorCode entry : new ObjectMapper().readValue(jsonFile.toFile(), new TypeReference<List<ErrorCode>>() { })) {
+            codes.put(entry.code().toUpperCase(Locale.ROOT), entry);
+        }
+        this.embeddingModel = embeddingModel;
+        this.minScore = minScore;
     }
 
     @Tool("Returns what an error code means, its cause and how to fix it")
     public String lookupErrorCode(@P("an error code as it appears in the log, such as ORD-5031") String code) {
-        String wanted = code.strip().replaceAll("^\\[|]$", "");
-        return codes.stream()
-            .filter(entry -> entry.code().equalsIgnoreCase(wanted))
-            .findFirst()
-            .map(ErrorCode::describe)
-            .orElse("There is no error code \"" + code + "\". To find codes by describing the problem, use searchErrorCodes.");
-    }
-
-    @Tool("Finds the error codes whose description best matches some words, when you do not know the code")
-    public String searchErrorCodes(@P("words describing the problem, such as connection pool timeout") String words) {
-        Set<String> wanted = Arrays.stream(words.toLowerCase(Locale.ROOT).split("[^a-z0-9-]+"))
-            .filter(word -> word.length() > 1 && !IGNORED_WORDS.contains(word))
-            .collect(Collectors.toSet());
-        List<ErrorCode> best = codes.stream()
-            .filter(entry -> score(entry, wanted) > 0)
-            .sorted(Comparator.comparingInt((ErrorCode entry) -> score(entry, wanted)).reversed())
-            .limit(MAX_RESULTS)
-            .toList();
-        if (best.isEmpty()) {
-            return "No error code matches \"" + words + "\".";
+        Matcher matcher = CODE.matcher(code);
+        ErrorCode entry = matcher.find() ? codes.get(matcher.group(1).toUpperCase(Locale.ROOT)) : null;
+        if (entry == null) {
+            return "There is no error code \"" + code + "\". To find codes by describing the problem, use searchErrorCodes.";
         }
-        return best.stream().map(ErrorCode::describe).collect(Collectors.joining("\n"));
+        return entry.describe();
     }
 
-    /** How many of the wanted words the entry mentions. */
-    private static int score(ErrorCode entry, Set<String> wanted) {
-        String text = entry.searchableText();
-        return (int) wanted.stream().filter(text::contains).count();
+    @Tool("Finds the error codes whose meaning is closest to a description of a problem, when you do not know the code")
+    public String searchErrorCodes(@P("a description of the problem, such as requests time out waiting for the database") String description) {
+        List<EmbeddingMatch<TextSegment>> matches;
+        try {
+            matches = store().search(EmbeddingSearchRequest.builder()
+                // "search_query: " is the prefix nomic-embed-text expects for a question.
+                .queryEmbedding(embeddingModel.embed("search_query: " + description).content())
+                .maxResults(MAX_RESULTS)
+                .minScore(minScore)
+                .build()).matches();
+        } catch (RuntimeException unavailable) {
+            return "Searching by description is not available: " + unavailable.getMessage()
+                + ". If you know the code, use lookupErrorCode.";
+        }
+        if (matches.isEmpty()) {
+            return "No error code is close to \"" + description + "\".";
+        }
+        return matches.stream()
+            .map(match -> codes.get(match.embeddingId()).describe() + String.format(Locale.ROOT, "\n  Closeness: %.2f", match.score()))
+            .collect(Collectors.joining("\n"));
+    }
+
+    /** Embeds the catalogue on the first search, so the bot still starts when the embedding model is missing. */
+    private synchronized InMemoryEmbeddingStore<TextSegment> store() {
+        if (store == null) {
+            List<TextSegment> meanings = codes.values().stream().map(entry -> TextSegment.from(entry.meaning())).toList();
+            var embeddings = embeddingModel.embedAll(meanings).content();
+            InMemoryEmbeddingStore<TextSegment> filled = new InMemoryEmbeddingStore<>();
+            filled.addAll(List.copyOf(codes.keySet()), embeddings, meanings);
+            store = filled;
+        }
+        return store;
     }
 }

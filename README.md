@@ -11,13 +11,18 @@ what to look at.
 
 The sample data is made up: a new job leaks database connections until requests fail.
 
-`searchErrorCodes` is the smallest form of retrieval (RAG): Java picks the catalogue entries that share the most words
-with the description, and the LLM reads them. Embeddings could replace the word matching later; the tool would stay
-the same for the LLM.
+Two ways to find an error code:
+
+- `lookupErrorCode` is for a known code. A regex finds the code in whatever the LLM sends, and the match is exact.
+- `searchErrorCodes` is retrieval (RAG) for when only the problem is known. An Ollama embedding model turns each
+  catalogue entry and the description into vectors, and Java returns the entries closest in meaning, even when they
+  share no words. Entries scoring below `ERROR_CODE_MIN_SCORE` (default 0.78) are left out.
 
 ## Run
 
-Needs Java 25, Maven 3.8+ and [Ollama](https://ollama.com) with the model pulled (`ollama pull qwen3:8b`).
+Needs Java 25, Maven 3.8+ and [Ollama](https://ollama.com) with the chat model and the embedding model pulled:
+`ollama pull qwen3:8b` and `ollama pull nomic-embed-text`. Without the embedding model, only `searchErrorCodes`
+stops working, and it tells the LLM so.
 
 ```bash
 mvn -q package -DskipTests

@@ -6,11 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.javaassistant.ai.LoggingChatModel;
 import com.javaassistant.ai.ModelTrafficLog;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.model.output.Response;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -19,6 +22,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -54,7 +58,7 @@ class SupportBotTest {
 
         String answer;
         try (LoggingChatModel model = LoggingChatModel.wrap(scripted, ModelTrafficLog.open(logFile), "Test", "fake-model")) {
-            answer = SupportBot.coordinator(model, SAMPLES, new PrintStream(steps)).invoke("Why do requests fail?");
+            answer = SupportBot.coordinator(model, SAMPLES, errorCodes(), new PrintStream(steps)).invoke("Why do requests fail?");
         }
 
         assertEquals("The pool is full.", answer);
@@ -80,19 +84,53 @@ class SupportBotTest {
     }
 
     @Test
-    void errorCodesCanBeLookedUpOrFoundByDescription() throws Exception {
-        ErrorCodeTools tools = new ErrorCodeTools(SAMPLES.resolve("error-codes.json"));
+    void anErrorCodeIsFoundByRegexWhereverItIsWritten() throws Exception {
+        ErrorCodeTools tools = errorCodes();
         assertTrue(tools.lookupErrorCode("[db-2104]").startsWith("DB-2104 (WARN, database): Connection not returned to the pool"));
+        assertTrue(tools.lookupErrorCode("what is ORD-5031?").startsWith("ORD-5031"));
         assertTrue(tools.lookupErrorCode("XYZ-1").startsWith("There is no error code"));
-        String found = tools.searchErrorCodes("connection leak in the pool");
+    }
+
+    @Test
+    void searchErrorCodesReturnsOnlyEntriesCloseEnoughInMeaning() throws Exception {
+        ErrorCodeTools tools = errorCodes();
+        String found = tools.searchErrorCodes("a connection that is never closed");
         assertTrue(found.startsWith("DB-2104"), found);
-        assertTrue(tools.searchErrorCodes("zebra").startsWith("No error code matches"));
+        assertTrue(found.endsWith("Closeness: 1.00"), found);
+        assertEquals(4, found.lines().count(), "only DB-2104 is close enough: " + found);
+        assertTrue(tools.searchErrorCodes("zebra").startsWith("No error code is close to"));
+    }
+
+    @Test
+    void searchErrorCodesTellsTheLlmWhenTheEmbeddingModelIsMissing() throws Exception {
+        EmbeddingModel missing = segments -> {
+            throw new IllegalStateException("model \"nomic-embed-text\" not found");
+        };
+        String result = new ErrorCodeTools(SAMPLES.resolve("error-codes.json"), missing, 0.7).searchErrorCodes("leak");
+        assertTrue(result.startsWith("Searching by description is not available"), result);
     }
 
     @Test
     void toolsExplainAnArgumentThatMatchesNothing() throws Exception {
         assertTrue(new LogTools(SAMPLES.resolve("app.log")).searchLogs("no such text").startsWith("No log line matches"));
         assertTrue(new MetricsTools(SAMPLES.resolve("metrics.csv")).getMetric("disk").contains("Available: request_latency_ms"));
+    }
+
+    /**
+     * The catalogue with a fake embedding model: one direction each for "never closed", "heap" and "payment",
+     * one shared by catalogue entries that mention none of them, and one for any other text.
+     */
+    private static ErrorCodeTools errorCodes() throws Exception {
+        EmbeddingModel fake = segments -> Response.from(segments.stream().map(segment -> {
+            String text = segment.text().toLowerCase(Locale.ROOT);
+            float closed = text.contains("never closed") ? 1 : 0;
+            float heap = text.contains("heap") ? 1 : 0;
+            float payment = text.contains("payment") ? 1 : 0;
+            boolean none = closed + heap + payment == 0;
+            boolean entry = text.startsWith("search_document:");
+            return Embedding.from(new float[] {closed, heap, payment, none && entry ? 1 : 0, none && !entry ? 1 : 0});
+        }).toList());
+        return new ErrorCodeTools(SAMPLES.resolve("error-codes.json"), fake, 0.7);
     }
 
     private static AiMessage toolCall(String tool, String arguments) {

@@ -39,16 +39,22 @@ public final class SupportBot {
     private static void ask(String modelName, String question) throws IOException {
         System.out.println("Question: " + question + "\n");
         Path dataFolder = EnvConfig.applicationHome().resolve("samples");
-        SupervisorAgent coordinator = coordinator(createModel(modelName), dataFolder, System.out);
+        ErrorCodeTools errorCodes = new ErrorCodeTools(
+            dataFolder.resolve("error-codes.json"),
+            OllamaChatModelProvider.createEmbeddingModel(),
+            Double.parseDouble(EnvConfig.getOrDefault("ERROR_CODE_MIN_SCORE", "0.78").strip())
+        );
+        SupervisorAgent coordinator = coordinator(createModel(modelName), dataFolder, errorCodes, System.out);
         System.out.println("Answer:\n" + coordinator.invoke(question));
     }
 
-    /** Wires the bot together. The data folder holds app.log, error-codes.json and metrics.csv. */
-    static SupervisorAgent coordinator(ChatModel model, Path dataFolder, PrintStream steps) throws IOException {
+    /** Wires the bot together. The data folder holds app.log and metrics.csv. */
+    static SupervisorAgent coordinator(ChatModel model, Path dataFolder, ErrorCodeTools errorCodes, PrintStream steps)
+        throws IOException {
         StepPrinter printer = new StepPrinter(steps, model instanceof LoggingChatModel log ? log : null);
         LogAgent logAgent = AgenticServices.agentBuilder(LogAgent.class)
             .chatModel(model)
-            .tools(new LogTools(dataFolder.resolve("app.log")), new ErrorCodeTools(dataFolder.resolve("error-codes.json")))
+            .tools(new LogTools(dataFolder.resolve("app.log")), errorCodes)
             .listener(printer)
             .build();
         MetricsAgent metricsAgent = AgenticServices.agentBuilder(MetricsAgent.class)
