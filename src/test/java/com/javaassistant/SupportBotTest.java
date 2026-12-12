@@ -95,9 +95,10 @@ class SupportBotTest {
     void searchErrorCodesReturnsOnlyEntriesCloseEnoughInMeaning() throws Exception {
         ErrorCodeTools tools = errorCodes();
         String found = tools.searchErrorCodes("a connection that is never closed");
-        assertTrue(found.startsWith("DB-2104"), found);
+        assertTrue(found.startsWith("Catalogue entries closest to"), found);
+        assertTrue(found.lines().skip(1).findFirst().orElseThrow().startsWith("DB-2104"), found);
         assertTrue(found.endsWith("Closeness: 1.00"), found);
-        assertEquals(4, found.lines().count(), "only DB-2104 is close enough: " + found);
+        assertEquals(5, found.lines().count(), "only DB-2104 is close enough: " + found);
         assertTrue(tools.searchErrorCodes("zebra").startsWith("No error code is close to"));
     }
 

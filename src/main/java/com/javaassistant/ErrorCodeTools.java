@@ -63,7 +63,9 @@ public class ErrorCodeTools {
         this.minScore = minScore;
     }
 
-    @Tool("Returns what an error code means, its cause and how to fix it")
+    @Tool("""
+        Looks up one error code in the catalogue and returns what it means, its cause and how to fix it.
+        Use it for codes you saw in the log. It does not search the log.""")
     public String lookupErrorCode(@P("an error code as it appears in the log, such as ORD-5031") String code) {
         Matcher matcher = CODE.matcher(code);
         ErrorCode entry = matcher.find() ? codes.get(matcher.group(1).toUpperCase(Locale.ROOT)) : null;
@@ -73,8 +75,12 @@ public class ErrorCodeTools {
         return entry.describe();
     }
 
-    @Tool("Finds the error codes whose meaning is closest to a description of a problem, when you do not know the code")
-    public String searchErrorCodes(@P("a description of the problem, such as requests time out waiting for the database") String description) {
+    @Tool("""
+        Searches the catalogue of every error code there is, not the log, for the codes closest in meaning to a
+        description of a problem. It does not tell you which codes happened: only searchLogs shows that.""")
+    public String searchErrorCodes(
+        @P("a description of the problem, such as requests time out waiting for the database") String description
+    ) {
         List<EmbeddingMatch<TextSegment>> matches;
         try {
             matches = store().search(EmbeddingSearchRequest.builder()
@@ -90,8 +96,11 @@ public class ErrorCodeTools {
         if (matches.isEmpty()) {
             return "No error code is close to \"" + description + "\".";
         }
-        return matches.stream()
-            .map(match -> codes.get(match.embeddingId()).describe() + String.format(Locale.ROOT, "\n  Closeness: %.2f", match.score()))
+        String heading = "Catalogue entries closest to \"" + description + "\". "
+            + "These may never have happened; only the log shows that.\n";
+        return heading + matches.stream()
+            .map(match -> codes.get(match.embeddingId()).describe()
+                + String.format(Locale.ROOT, "\n  Closeness: %.2f", match.score()))
             .collect(Collectors.joining("\n"));
     }
 

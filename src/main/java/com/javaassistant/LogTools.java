@@ -24,7 +24,9 @@ public class LogTools {
         lines = Files.readAllLines(logFile);
     }
 
-    @Tool("Returns the log lines that match a regular expression, ignoring case, and lists the error codes in them")
+    @Tool("""
+        Searches the application log, the only tool that shows what actually happened. Returns the lines that match
+        a regular expression, ignoring case, and lists the error codes in them.""")
     public String searchLogs(
         @P("a word or a Java regular expression, such as ERROR, WARN|ERROR or timed out after \\d+ms") String pattern
     ) {
