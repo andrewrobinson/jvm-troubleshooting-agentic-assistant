@@ -210,6 +210,19 @@ class SupportBotTest {
         assertTrue(tools.searchLogs("[ORD-5031").contains("ORD-5031"), "an invalid regex is searched as plain text");
     }
 
+    /** Over a long log the newest lines matter most, so a search cut short keeps them and says how many it left out. */
+    @Test
+    void searchLogsKeepsTheNewestLinesWhenThereAreTooMany() {
+        List<String> log = new ArrayList<>();
+        for (int i = 1; i <= 25; i++) {
+            log.add(String.format(Locale.ROOT, "2026-12-11 %02d:00:00 ERROR [ORD-5040] timeout %d", i % 24, i));
+        }
+        String found = new LogTools(log, null).searchLogs("ERROR");
+        assertTrue(found.startsWith("(5 earlier lines not shown)\n2026-12-11 06:00:00 ERROR [ORD-5040] timeout 6\n"), found);
+        assertTrue(found.endsWith("timeout 25\nError codes in these lines: ORD-5040"), found);
+        assertEquals(22, found.lines().count(), found);
+    }
+
     @Test
     void anErrorCodeIsFoundByRegexWhereverItIsWritten() throws Exception {
         ErrorCodeTools tools = errorCodes();

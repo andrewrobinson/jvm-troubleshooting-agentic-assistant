@@ -37,7 +37,7 @@ public class LogTools {
     }
 
     @Tool("""
-        Searches the application log, the only tool that shows what actually happened. Returns the lines that match
+        Searches the application log, the only tool that shows what actually happened. Returns the newest lines that match
         a regular expression, ignoring case, and lists the error codes in them.""")
     public String searchLogs(
         @P("a word or a Java regular expression, such as ERROR, WARN|ERROR or timed out after \\d+ms") String pattern
@@ -47,10 +47,12 @@ public class LogTools {
         if (found.isEmpty()) {
             return "No log line matches \"" + pattern + "\". Try a single word, such as ERROR or WARN.";
         }
-        StringBuilder result = new StringBuilder(String.join("\n", found.subList(0, Math.min(MAX_LINES, found.size()))));
+        // The log is oldest first. When there are too many lines, keep the newest: they say what is happening now.
+        StringBuilder result = new StringBuilder();
         if (found.size() > MAX_LINES) {
-            result.append("\n(").append(found.size() - MAX_LINES).append(" more lines)");
+            result.append("(").append(found.size() - MAX_LINES).append(" earlier lines not shown)\n");
         }
+        result.append(String.join("\n", found.subList(Math.max(0, found.size() - MAX_LINES), found.size())));
         TreeSet<String> codes = new TreeSet<>();
         for (String line : found) {
             Matcher matcher = ERROR_CODE.matcher(line);
