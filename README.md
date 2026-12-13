@@ -43,6 +43,23 @@ Start reading at `SupportBot.coordinator`, which wires everything together.
 `./compare-models.sh` asks several models the same question and logs every request and reply, including the raw HTTP,
 with a WHO DID WHAT list after each agent's answer. `./run-and-dump.sh` adds a thread dump every 30 seconds.
 
+## Measure how repeatable it is
+
+`./repeat-runs.sh` asks each question in `repeat-questions.txt` several times, then sums up how much the runs
+differed and whether they were right:
+
+```bash
+./repeat-runs.sh <label> [runs] [model ...]     # default 5 runs, qwen3:8b and llama3.2
+./repeat-runs.sh "qwen against a smaller one" 5 qwen3:8b qwen3:4b
+```
+
+Settings come from `jtroubleshoot.env` and the environment as usual, so set one in front of the command to measure
+it, for example `OLLAMA_TEMPERATURE=0 ./repeat-runs.sh "temperature 0"`. Each question in `repeat-questions.txt` also
+lists the error codes a right answer names. The results go to `target/repeat/<time>/`: each run's output and model
+log, and `summary.txt`, made by `repeat-summary.py`. For each question it lists the distinct paths (agents and tool
+calls) and answers, how many runs named the right codes, and any codes that no tool showed. It ends with a row for
+the results table. `REPEATABILITY_PLAN.md` explains the measures and records the experiments run so far.
+
 Settings go in `jtroubleshoot.env`; see `jtroubleshoot.env.example`.
 
 Other branches: `slim` analyzes one GC log, and `main` is the full JVM troubleshooter.
