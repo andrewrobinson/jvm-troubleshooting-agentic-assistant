@@ -235,6 +235,11 @@ Fill in one row per experiment and model, totalled over the four questions (20 r
 
 Each step gets its own commit on `hello`, with its results added to the table above.
 
+Where it stands (2026-12-13): steps 1 to 3 are done (E0 to E3). Next is E4, the fixed workflow, put on hold for now.
+Its job, from E3's findings: make the procedure always run, since `findProblems` as an optional tool was almost
+never called, and give the final answer to a writer agent, since the coordinator's summary is where most of qwen3:8b's
+missed codes are lost.
+
 ## Things to watch
 
 - With E1 on, five runs that agree only show the runs are the same, not that they're right. Look at the right and
