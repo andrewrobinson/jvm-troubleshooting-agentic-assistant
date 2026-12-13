@@ -38,6 +38,33 @@ Each step is printed: lines starting `LLM` are the model's decisions and text, l
 
 Start reading at `SupportBot.coordinator`, which wires everything together.
 
+## Pasted dashboard tiles
+
+For a morning report on the last 24 hours, paste each dashboard tile into a text file, one file per tile, in one
+folder per report, and point `JTROUBLESHOOT_INPUT` at the folder. The log agent then searches the pasted logs and
+the metrics agent reads the pasted metrics, instead of the files in `samples/`. Without a question, the bot asks what
+went wrong in the report window, overnight problems first.
+
+```bash
+JTROUBLESHOOT_INPUT=samples/pasted/2026-12-11 JTROUBLESHOOT_NOW=2026-12-11T07:00 ./bin/jtroubleshoot
+```
+
+Java works out what an LLM should not have to, and gives it to all three LLMs as facts:
+
+- the report window: from 24 hours before now (`JTROUBLESHOOT_LOOK_BACK_HOURS`), with the overnight part from 17:00
+  the day before (`JTROUBLESHOOT_OVERNIGHT_FROM`), in `JTROUBLESHOOT_TIMEZONE` (default: this computer's);
+- what each file covers, what was left out as outside the window, and gaps in the metrics;
+- each error code's count, first and last time, whether it happened overnight, and how long before now it was last seen.
+
+Now is `JTROUBLESHOOT_NOW` when set, so tests and repeat runs see the same window; otherwise the MCP time server's
+answer when the first calls run; otherwise this computer's clock.
+
+The format of a paste is a guess until real ones are seen, and it is all in `PastedInput`: a table, tab-separated
+(copied) or comma-separated (downloaded), with a header row and a time column; a tile whose other columns are all
+numbers is metrics, otherwise logs; a file whose lines start with a time is raw log text. The sample in
+`samples/pasted/2026-12-11/` has a 2pm problem on Thursday, then slow queries, payment timeouts and a short database
+outage overnight, with payment timeouts still happening at 07:00 and no metrics from 03:30 to 06:00.
+
 ## First calls over MCP
 
 With `JTROUBLESHOOT_FIRST_CALLS=true`, Java makes a fixed list of MCP tool calls at the start of every run, before

@@ -24,6 +24,14 @@ class FirstCallsTest {
         assertEquals("{\"timezone\": \"Europe/London\"}", calls.getFirst().arguments());
     }
 
+    @Test
+    void readsTheTimeFromTheTimeServersAnswer() {
+        FirstCalls.Call call = FirstCalls.calls(ZoneId.of("Europe/London")).getFirst();
+        FirstCalls.Result answer = new FirstCalls.Result(call,
+            "{\"timezone\":\"Europe/London\",\"datetime\":\"2026-12-11T07:00:00+00:00\",\"is_dst\":false}");
+        assertEquals(java.time.OffsetDateTime.parse("2026-12-11T07:00:00Z"), FirstCalls.datetime(answer));
+    }
+
     /** Calls run in order; each server starts once and is stopped at the end. */
     @Test
     void runsTheCallsInOrderStartingEachServerOnce() throws Exception {

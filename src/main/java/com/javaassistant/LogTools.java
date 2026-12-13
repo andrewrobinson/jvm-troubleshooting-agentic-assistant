@@ -27,7 +27,12 @@ public class LogTools {
 
     /** With a catalogue, searchLogs also says what each error code it finds means. */
     public LogTools(Path logFile, ErrorCodeTools catalogue) throws IOException {
-        lines = Files.readAllLines(logFile);
+        this(Files.readAllLines(logFile), catalogue);
+    }
+
+    /** Over log lines read elsewhere, such as pasted dashboard tiles. The catalogue may be null. */
+    public LogTools(List<String> lines, ErrorCodeTools catalogue) {
+        this.lines = List.copyOf(lines);
         this.catalogue = catalogue;
     }
 

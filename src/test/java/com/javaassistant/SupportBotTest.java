@@ -62,7 +62,7 @@ class SupportBotTest {
 
         String answer;
         try (LoggingChatModel model = LoggingChatModel.wrap(scripted, ModelTrafficLog.open(logFile), "Test", "fake-model")) {
-            answer = SupportBot.coordinator(model, SAMPLES, errorCodes(), SupportBot.Settings.DEFAULT, "", new PrintStream(steps)).invoke("Why do requests fail?");
+            answer = SupportBot.coordinator(model, sampleLog(), sampleMetrics(), errorCodes(), SupportBot.Settings.DEFAULT, "", new PrintStream(steps)).invoke("Why do requests fail?");
         }
 
         assertEquals("The pool is full.", answer);
@@ -103,7 +103,7 @@ class SupportBotTest {
             }
         };
         SupportBot.Settings settings = new SupportBot.Settings(agentMemory, true, false, false);
-        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), settings, "", new PrintStream(new ByteArrayOutputStream()))
+        SupportBot.coordinator(scripted, sampleLog(), sampleMetrics(), errorCodes(), settings, "", new PrintStream(new ByteArrayOutputStream()))
             .invoke("What is in the log?");
         return sizes;
     }
@@ -150,7 +150,7 @@ class SupportBotTest {
                 return ChatResponse.builder().aiMessage(replies.removeFirst()).build();
             }
         };
-        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), settings, "", new PrintStream(new ByteArrayOutputStream()))
+        SupportBot.coordinator(scripted, sampleLog(), sampleMetrics(), errorCodes(), settings, "", new PrintStream(new ByteArrayOutputStream()))
             .invoke("What is in the log?");
         return tools;
     }
@@ -173,7 +173,7 @@ class SupportBotTest {
                 return ChatResponse.builder().aiMessage(replies.removeFirst()).build();
             }
         };
-        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), SupportBot.Settings.DEFAULT, facts, new PrintStream(new ByteArrayOutputStream()))
+        SupportBot.coordinator(scripted, sampleLog(), sampleMetrics(), errorCodes(), SupportBot.Settings.DEFAULT, facts, new PrintStream(new ByteArrayOutputStream()))
             .invoke("Is it still failing?");
         assertTrue(systemMessages.getFirst().contains(facts), "coordinator: " + systemMessages.getFirst());
         assertEquals(SupportBot.logAgentInstructions(SupportBot.Settings.DEFAULT) + facts, systemMessages.get(1));
@@ -259,6 +259,14 @@ class SupportBotTest {
             return Embedding.from(new float[] {closed, heap, payment, none && entry ? 1 : 0, none && !entry ? 1 : 0});
         }).toList());
         return new ErrorCodeTools(SAMPLES.resolve("error-codes.json"), fake, 0.7);
+    }
+
+    private static List<String> sampleLog() throws Exception {
+        return Files.readAllLines(SAMPLES.resolve("app.log"));
+    }
+
+    private static MetricsTools sampleMetrics() throws Exception {
+        return new MetricsTools(SAMPLES.resolve("metrics.csv"));
     }
 
     private static AiMessage toolCall(String tool, String arguments) {

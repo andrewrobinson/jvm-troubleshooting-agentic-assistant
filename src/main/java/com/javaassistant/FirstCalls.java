@@ -1,5 +1,6 @@
 package com.javaassistant;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.mcp.client.DefaultMcpClient;
 import dev.langchain4j.mcp.client.McpClient;
@@ -7,6 +8,7 @@ import dev.langchain4j.mcp.client.transport.stdio.StdioMcpTransport;
 import dev.langchain4j.service.tool.ToolExecutionResult;
 import java.io.PrintStream;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -97,6 +99,15 @@ public final class FirstCalls {
         }
         return facts.append("Use the current time to say how long ago things in the log happened and whether they may ")
             .append("still be happening.\n").toString();
+    }
+
+    /** The "datetime" in the time server's answer, such as {"timezone": "Europe/London", "datetime": "2026-12-13T11:40:12+00:00"}. */
+    static OffsetDateTime datetime(Result timeServerAnswer) {
+        try {
+            return OffsetDateTime.parse(new ObjectMapper().readTree(timeServerAnswer.text()).path("datetime").asText());
+        } catch (Exception unreadable) {
+            throw new IllegalStateException("The time server's answer has no readable datetime: " + timeServerAnswer.text(), unreadable);
+        }
     }
 
     /** Starts an MCP server with a command such as "uvx mcp-server-time". */

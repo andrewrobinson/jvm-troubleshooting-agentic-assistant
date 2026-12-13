@@ -12,8 +12,12 @@ import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -26,6 +30,11 @@ import java.util.List;
 public final class SupportBot {
 
     private static final String DEFAULT_QUESTION = "Why are requests to orders-service failing?";
+    private static final String MORNING_QUESTION = "What went wrong in the report window? Put the overnight problems first.";
+    private static final String METRICS_INSTRUCTIONS = """
+        You read dashboard metrics. Use the getMetric tool to read them; never guess a value.
+        Answer in at most three sentences and give the numbers that matter.
+        """;
 
     private SupportBot() {
     }
@@ -57,7 +66,8 @@ public final class SupportBot {
         boolean modelGiven = args.length >= 2 && args[0].equals("--model");
         String question = String.join(" ", Arrays.asList(args).subList(modelGiven ? 2 : 0, args.length));
         try {
-            ask(modelGiven ? args[1] : null, question.isBlank() ? DEFAULT_QUESTION : question);
+            boolean pasted = !EnvConfig.getOrDefault("JTROUBLESHOOT_INPUT", "").isBlank();
+            ask(modelGiven ? args[1] : null, question.isBlank() ? (pasted ? MORNING_QUESTION : DEFAULT_QUESTION) : question);
         } catch (Exception exception) {
             System.err.println("Error: " + exception.getMessage());
             System.exit(1);
@@ -66,38 +76,84 @@ public final class SupportBot {
 
     private static void ask(String modelName, String question) throws Exception {
         System.out.println("Question: " + question + "\n");
-        String facts = envFlag("JTROUBLESHOOT_FIRST_CALLS")
-            ? FirstCalls.asFacts(FirstCalls.run(FirstCalls.calls(ZoneId.systemDefault()), FirstCalls::connect, System.out))
-            : "";
+        ZoneId zone = ZoneId.of(EnvConfig.getOrDefault("JTROUBLESHOOT_TIMEZONE", ZoneId.systemDefault().getId()).strip());
+        String pinned = EnvConfig.getOrDefault("JTROUBLESHOOT_NOW", "").strip();
+        List<FirstCalls.Call> calls = FirstCalls.calls(zone);
+        if (!pinned.isEmpty()) {
+            calls = calls.subList(1, calls.size());
+        }
+        List<FirstCalls.Result> results = envFlag("JTROUBLESHOOT_FIRST_CALLS")
+            ? FirstCalls.run(calls, FirstCalls::connect, System.out)
+            : List.of();
+        String facts = FirstCalls.asFacts(results);
         Path dataFolder = EnvConfig.applicationHome().resolve("samples");
+        List<String> logLines;
+        MetricsTools metrics;
+        String input = EnvConfig.getOrDefault("JTROUBLESHOOT_INPUT", "").strip();
+        if (input.isEmpty()) {
+            logLines = Files.readAllLines(dataFolder.resolve("app.log"));
+            metrics = new MetricsTools(dataFolder.resolve("metrics.csv"));
+        } else {
+            ZonedDateTime now = now(pinned, results, zone);
+            ReportWindow window = ReportWindow.ending(now,
+                Duration.ofHours(EnvConfig.getIntOrDefault("JTROUBLESHOOT_LOOK_BACK_HOURS", 24)),
+                LocalTime.parse(EnvConfig.getOrDefault("JTROUBLESHOOT_OVERNIGHT_FROM", "17:00").strip()));
+            PastedInput pastes = PastedInput.read(Path.of(input), window);
+            logLines = pastes.logLines();
+            metrics = new MetricsTools(pastes.metricSeries());
+            facts += window.asFacts() + pastes.asFacts();
+            System.out.println("JAVA  read " + input + (pinned.isEmpty() ? "" : ", with the time set by JTROUBLESHOOT_NOW")
+                + "\n" + (window.asFacts() + pastes.asFacts()).indent(8));
+        }
         ErrorCodeTools errorCodes = new ErrorCodeTools(
             dataFolder.resolve("error-codes.json"),
             OllamaChatModelProvider.createEmbeddingModel(),
             Double.parseDouble(EnvConfig.getOrDefault("ERROR_CODE_MIN_SCORE", "0.78").strip())
         );
         SupervisorAgent coordinator =
-            coordinator(createModel(modelName), dataFolder, errorCodes, Settings.fromEnvironment(), facts, System.out);
+            coordinator(createModel(modelName), logLines, metrics, errorCodes, Settings.fromEnvironment(), facts, System.out);
         System.out.println("Answer:\n" + coordinator.invoke(question));
     }
 
     /**
-     * Wires the bot together. The data folder holds app.log and metrics.csv.
+     * When the report runs: JTROUBLESHOOT_NOW if set, so tests and repeat runs get the same window; otherwise the
+     * time server's answer, when MCP call 0 ran; otherwise this computer's clock.
+     */
+    private static ZonedDateTime now(String pinned, List<FirstCalls.Result> results, ZoneId zone) {
+        if (!pinned.isEmpty()) {
+            ZonedDateTime now = PastedInput.parseTime(pinned, zone);
+            if (now == null) {
+                throw new IllegalArgumentException("JTROUBLESHOOT_NOW is not a time such as 2026-12-11T07:00: " + pinned);
+            }
+            return now;
+        }
+        for (FirstCalls.Result result : results) {
+            if (result.call().tool().equals("get_current_time")) {
+                return FirstCalls.datetime(result).atZoneSameInstant(zone);
+            }
+        }
+        return ZonedDateTime.now(zone);
+    }
+
+    /**
+     * Wires the bot together.
      *
+     * @param logLines the log the log agent searches
+     * @param metrics  the metrics the metrics agent reads
      * @param facts what the first MCP calls found out (see {@link FirstCalls#asFacts}), or "" for none
      */
     static SupervisorAgent coordinator(
-        ChatModel model, Path dataFolder, ErrorCodeTools errorCodes, Settings settings, String facts, PrintStream steps
-    ) throws IOException {
+        ChatModel model, List<String> logLines, MetricsTools metrics, ErrorCodeTools errorCodes, Settings settings,
+        String facts, PrintStream steps
+    ) {
         StepPrinter printer = new StepPrinter(steps, model instanceof LoggingChatModel log ? log : null);
-        Path logFile = dataFolder.resolve("app.log");
-        MetricsTools metrics = new MetricsTools(dataFolder.resolve("metrics.csv"));
         List<Object> logTools = new ArrayList<>(List.of(
-            new LogTools(logFile, settings.explainCodesInLog() ? errorCodes : null),
+            new LogTools(logLines, settings.explainCodesInLog() ? errorCodes : null),
             settings.searchErrorCodes() ? errorCodes : errorCodes.lookupOnly()
         ));
         String logAgentDescription = "Finds errors, warnings and events in the application log, and explains error codes such as ORD-5031";
         if (settings.findProblemsTool()) {
-            logTools.add(new ProblemFinder(new LogTools(logFile, errorCodes), metrics));
+            logTools.add(new ProblemFinder(new LogTools(logLines, errorCodes), metrics));
             logAgentDescription += ". Can also check the whole service at once: log, error codes and the main metrics";
         }
         LogAgent logAgent = AgenticServices.agentBuilder(LogAgent.class)
@@ -110,6 +166,7 @@ public final class SupportBot {
             .build();
         MetricsAgent metricsAgent = AgenticServices.agentBuilder(MetricsAgent.class)
             .chatModel(model)
+            .systemMessage(METRICS_INSTRUCTIONS + facts)
             .chatMemoryProvider(agentMemory(settings.agentMemory()))
             .tools(metrics)
             .listener(printer)
