@@ -19,9 +19,16 @@ public class LogTools {
     static final Pattern ERROR_CODE = Pattern.compile("\\[([A-Z]+-\\d{4})]");
 
     private final List<String> lines;
+    private final ErrorCodeTools catalogue;
 
     public LogTools(Path logFile) throws IOException {
+        this(logFile, null);
+    }
+
+    /** With a catalogue, searchLogs also says what each error code it finds means. */
+    public LogTools(Path logFile, ErrorCodeTools catalogue) throws IOException {
         lines = Files.readAllLines(logFile);
+        this.catalogue = catalogue;
     }
 
     @Tool("""
@@ -48,6 +55,13 @@ public class LogTools {
         }
         if (!codes.isEmpty()) {
             result.append("\nError codes in these lines: ").append(String.join(", ", codes));
+            if (catalogue != null) {
+                result.append("\nWhat they mean, from the catalogue:");
+                for (String code : codes) {
+                    String meaning = catalogue.describe(code);
+                    result.append("\n").append(meaning == null ? code + ": not in the catalogue" : meaning);
+                }
+            }
         }
         return result.toString();
     }

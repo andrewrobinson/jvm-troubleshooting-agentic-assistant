@@ -63,16 +63,43 @@ public class ErrorCodeTools {
         this.minScore = minScore;
     }
 
-    @Tool("""
+    private static final String LOOKUP = """
         Looks up one error code in the catalogue and returns what it means, its cause and how to fix it.
-        Use it for codes you saw in the log. It does not search the log.""")
-    public String lookupErrorCode(@P("an error code as it appears in the log, such as ORD-5031") String code) {
+        Use it for codes you saw in the log. It does not search the log.""";
+    private static final String LOOKUP_CODE = "an error code as it appears in the log, such as ORD-5031";
+
+    @Tool(LOOKUP)
+    public String lookupErrorCode(@P(LOOKUP_CODE) String code) {
         Matcher matcher = CODE.matcher(code);
         ErrorCode entry = matcher.find() ? codes.get(matcher.group(1).toUpperCase(Locale.ROOT)) : null;
         if (entry == null) {
             return "There is no error code \"" + code + "\". To find codes by describing the problem, use searchErrorCodes.";
         }
         return entry.describe();
+    }
+
+    /** What a code means, its cause and fix, or null when the catalogue does not have it. */
+    String describe(String code) {
+        ErrorCode entry = codes.get(code.toUpperCase(Locale.ROOT));
+        return entry == null ? null : entry.describe();
+    }
+
+    /** Only lookupErrorCode, for a log agent that may not search the catalogue by description. */
+    public LookupOnly lookupOnly() {
+        return new LookupOnly(this);
+    }
+
+    public static final class LookupOnly {
+        private final ErrorCodeTools catalogue;
+
+        private LookupOnly(ErrorCodeTools catalogue) {
+            this.catalogue = catalogue;
+        }
+
+        @Tool(LOOKUP)
+        public String lookupErrorCode(@P(LOOKUP_CODE) String code) {
+            return catalogue.lookupErrorCode(code).replace(" To find codes by describing the problem, use searchErrorCodes.", "");
+        }
     }
 
     @Tool("""

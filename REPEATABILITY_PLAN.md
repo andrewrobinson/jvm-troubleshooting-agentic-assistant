@@ -145,6 +145,34 @@ Three variants. Try each on its own.
 Expect: fewer invented codes, most of all with E3c. Check question 4 doesn't get worse: the CPU question shouldn't
 pull in the whole procedure.
 
+Where: `SupportBot.coordinator` picks the log agent's tools and `SupportBot.logAgentInstructions` writes its system
+message, which names only the tools it has (it was an annotation on `LogAgent`; with the default settings the text is
+unchanged). E3a uses `ErrorCodeTools.lookupOnly()`, E3b a `LogTools` built with the catalogue, E3c a new `ProblemFinder`.
+
+Run on 2026-12-13, each variant on its own with the default sampling settings, in `target/repeat/20261213-105319/`
+(E3a), `20261213-111051/` (E3b) and `20261213-112703/` (E3c).
+
+- **E3a helped llama3.2 most of anything so far: 13 right out of 20, and no invented codes.** Without
+  `searchErrorCodes` it can't fetch codes that never happened from the catalogue and then repeat them. It still
+  guesses codes, such as `lookupErrorCode` ORD-5032 and ORD-5033 after seeing ORD-5031, but Java answers "there is
+  no error code", so the guess goes no further. It still ping-pongs between the agents: 5 of 20 runs finished.
+  For qwen3:8b it changed little (18 right, as in E0). Question 3, the one that needs the catalogue search, stayed
+  right for qwen: it found DB-2104 by searching the log for the words instead.
+- **E3b shortened qwen3:8b's path but didn't make it more repeatable.** It stopped calling `lookupErrorCode`, since
+  `searchLogs` already says what the codes mean: question 1 is now one search and three metrics. Still 7 paths and
+  15 answers, and 16 right. llama3.2 is no better (8 right).
+- **E3c: qwen3:8b never called `findProblems`, and llama3.2 called it 3 times in 80 runs.** The coordinator splits
+  the question, asking the log agent about the log and the metrics agent about metrics, so a tool that checks the whole
+  service doesn't fit the question the log agent gets. One of llama3.2's 3 calls was for the CPU question, which is
+  what to watch for. A tool the LLM may call is not a step that always happens: to make the procedure fixed, the
+  workflow has to run it (E4), not offer it.
+- **Most of qwen3:8b's misses are in the coordinator's final answer, not the tools.** In question 1 its log agent saw
+  both codes every time, but the coordinator's summary often names only ORD-5031, or describes DB-2104 ("connections
+  not being closed") without its code. Fewer tool choices can't fix that; E4's writer and E5's fixed fields might.
+
+So far: E3a is worth keeping, and E3b is cheap and harmless. E3c makes little difference as a tool the LLM may
+choose.
+
 ### E4. Fixed workflow instead of the supervisor
 
 Replace `supervisorBuilder()` with `sequenceBuilder()`: always the log agent, then the metrics agent, then a writer
@@ -183,12 +211,12 @@ Fill in one row per experiment and model, totalled over the four questions (20 r
 | E1 settings | llama3.2 | 4 | 5 | 5/20 | 5 | 15/20 | 23 s |
 | E2 no memory | qwen3:8b | 4 | 11 | 16/20 | 0 | 20/20 | 24.5 s |
 | E2 no memory | llama3.2 | 17 | 19 | 8/20 | 1 | 7/20 | 21.5 s |
-| E3a no catalogue search | qwen3:8b | | | | | | |
-| E3a no catalogue search | llama3.2 | | | | | | |
-| E3b codes explained in log results | qwen3:8b | | | | | | |
-| E3b codes explained in log results | llama3.2 | | | | | | |
-| E3c findProblems tool | qwen3:8b | | | | | | |
-| E3c findProblems tool | llama3.2 | | | | | | |
+| E3a no catalogue search | qwen3:8b | 9 | 12 | 18/20 | 0 | 20/20 | 27 s |
+| E3a no catalogue search | llama3.2 | 18 | 18 | 13/20 | 0 | 5/20 | 20.5 s |
+| E3b codes explained in log results | qwen3:8b | 7 | 15 | 16/20 | 0 | 20/20 | 23.5 s |
+| E3b codes explained in log results | llama3.2 | 18 | 18 | 8/20 | 1 | 9/20 | 20.5 s |
+| E3c findProblems tool | qwen3:8b | 6 | 13 | 16/20 | 0 | 20/20 | 24 s |
+| E3c findProblems tool | llama3.2 | 19 | 20 | 6/20 | 1 | 13/20 | 23 s |
 | E4 fixed workflow | qwen3:8b | | | | | | |
 | E4 fixed workflow | llama3.2 | | | | | | |
 | E5 structured answers | qwen3:8b | | | | | | |

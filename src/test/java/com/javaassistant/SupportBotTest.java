@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.javaassistant.ai.LoggingChatModel;
 import com.javaassistant.ai.ModelTrafficLog;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
@@ -23,6 +25,8 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -58,7 +62,7 @@ class SupportBotTest {
 
         String answer;
         try (LoggingChatModel model = LoggingChatModel.wrap(scripted, ModelTrafficLog.open(logFile), "Test", "fake-model")) {
-            answer = SupportBot.coordinator(model, SAMPLES, errorCodes(), true, new PrintStream(steps)).invoke("Why do requests fail?");
+            answer = SupportBot.coordinator(model, SAMPLES, errorCodes(), SupportBot.Settings.DEFAULT, new PrintStream(steps)).invoke("Why do requests fail?");
         }
 
         assertEquals("The pool is full.", answer);
@@ -98,9 +102,78 @@ class SupportBotTest {
                 return ChatResponse.builder().aiMessage(replies.removeFirst()).build();
             }
         };
-        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), agentMemory, new PrintStream(new ByteArrayOutputStream()))
+        SupportBot.Settings settings = new SupportBot.Settings(agentMemory, true, false, false);
+        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), settings, new PrintStream(new ByteArrayOutputStream()))
             .invoke("What is in the log?");
         return sizes;
+    }
+
+    /** With the default settings, the log agent's system message is the text it had as an annotation. */
+    @Test
+    void theDefaultLogAgentInstructionsAreUnchanged() {
+        assertEquals("""
+            You investigate the log of orders-service. Use the searchLogs tool to read it; never guess what it says.
+            The lines do not repeat the service name, so search for levels or words, such as WARN|ERROR.
+            When the log shows error codes, use lookupErrorCode to find out what they mean. When you do not know
+            the code, use searchErrorCodes with a few words about the problem.
+            Answer in at most four sentences: quote the log lines that matter and explain their error codes.
+            """, SupportBot.logAgentInstructions(SupportBot.Settings.DEFAULT));
+    }
+
+    /** E3a takes searchErrorCodes away and E3c adds findProblems; the system message names only the tools there are. */
+    @Test
+    void theSettingsChooseTheLogAgentsTools() throws Exception {
+        assertEquals(Set.of("searchLogs", "lookupErrorCode", "searchErrorCodes"), logAgentTools(SupportBot.Settings.DEFAULT));
+        assertEquals(Set.of("searchLogs", "lookupErrorCode"), logAgentTools(new SupportBot.Settings(true, false, false, false)));
+        assertEquals(Set.of("searchLogs", "lookupErrorCode", "searchErrorCodes", "findProblems"),
+            logAgentTools(new SupportBot.Settings(true, true, false, true)));
+    }
+
+    private static Set<String> logAgentTools(SupportBot.Settings settings) throws Exception {
+        Set<String> tools = new TreeSet<>();
+        Deque<AiMessage> replies = new ArrayDeque<>(List.of(
+            AiMessage.from("{\"agentName\": \"logAgent\", \"arguments\": {\"logQuestion\": \"Any errors?\"}}"),
+            AiMessage.from("Three errors."),
+            AiMessage.from("{\"agentName\": \"done\", \"arguments\": {\"response\": \"Done.\"}}")
+        ));
+        ChatModel scripted = new ChatModel() {
+            @Override
+            public ChatResponse doChat(ChatRequest request) {
+                if (request.toolSpecifications() != null && !request.toolSpecifications().isEmpty()) {
+                    request.toolSpecifications().stream().map(ToolSpecification::name).forEach(tools::add);
+                    String instructions = ((SystemMessage) request.messages().getFirst()).text();
+                    assertEquals(SupportBot.logAgentInstructions(settings), instructions);
+                    for (String tool : List.of("searchErrorCodes", "findProblems")) {
+                        assertEquals(tools.contains(tool), instructions.contains(tool), tool + " in " + instructions);
+                    }
+                }
+                return ChatResponse.builder().aiMessage(replies.removeFirst()).build();
+            }
+        };
+        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), settings, new PrintStream(new ByteArrayOutputStream()))
+            .invoke("What is in the log?");
+        return tools;
+    }
+
+    /** E3b: with the catalogue, searchLogs says what each code it found means. */
+    @Test
+    void searchLogsCanExplainTheErrorCodesItFinds() throws Exception {
+        String found = new LogTools(SAMPLES.resolve("app.log"), errorCodes()).searchLogs("did not close|slow request");
+        assertTrue(found.contains("Error codes in these lines: DB-2104, ORD-3002\nWhat they mean, from the catalogue:\nDB-2104 (WARN"), found);
+        assertTrue(found.contains("\nORD-3002 ("), found);
+    }
+
+    /** E3c: findProblems returns the log's warnings and errors, their meanings and the main metrics. */
+    @Test
+    void findProblemsGathersTheLogTheCodesAndTheMetrics() throws Exception {
+        String found = new ProblemFinder(
+            new LogTools(SAMPLES.resolve("app.log"), errorCodes()), new MetricsTools(SAMPLES.resolve("metrics.csv"))
+        ).findProblems();
+        assertTrue(found.startsWith("Warnings and errors in the log:\n"), found);
+        assertTrue(found.contains("\nORD-5031 (ERROR, orders-service): Connection pool exhausted"), found);
+        assertTrue(found.contains("\nDB-2104 (WARN, database)"), found);
+        assertTrue(found.endsWith("\ndb_connections_max: 14:00=10 14:02=10 14:04=10 14:06=10 14:08=10"), found);
+        assertTrue(found.contains("\nrequest_latency_ms: 14:00=45"), found);
     }
 
     @Test
