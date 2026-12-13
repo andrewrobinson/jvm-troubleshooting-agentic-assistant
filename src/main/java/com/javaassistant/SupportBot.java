@@ -13,6 +13,7 @@ import dev.langchain4j.model.chat.ChatModel;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -57,14 +58,17 @@ public final class SupportBot {
         String question = String.join(" ", Arrays.asList(args).subList(modelGiven ? 2 : 0, args.length));
         try {
             ask(modelGiven ? args[1] : null, question.isBlank() ? DEFAULT_QUESTION : question);
-        } catch (IOException | RuntimeException exception) {
+        } catch (Exception exception) {
             System.err.println("Error: " + exception.getMessage());
             System.exit(1);
         }
     }
 
-    private static void ask(String modelName, String question) throws IOException {
+    private static void ask(String modelName, String question) throws Exception {
         System.out.println("Question: " + question + "\n");
+        String facts = envFlag("JTROUBLESHOOT_FIRST_CALLS")
+            ? FirstCalls.asFacts(FirstCalls.run(FirstCalls.calls(ZoneId.systemDefault()), FirstCalls::connect, System.out))
+            : "";
         Path dataFolder = EnvConfig.applicationHome().resolve("samples");
         ErrorCodeTools errorCodes = new ErrorCodeTools(
             dataFolder.resolve("error-codes.json"),
@@ -72,13 +76,17 @@ public final class SupportBot {
             Double.parseDouble(EnvConfig.getOrDefault("ERROR_CODE_MIN_SCORE", "0.78").strip())
         );
         SupervisorAgent coordinator =
-            coordinator(createModel(modelName), dataFolder, errorCodes, Settings.fromEnvironment(), System.out);
+            coordinator(createModel(modelName), dataFolder, errorCodes, Settings.fromEnvironment(), facts, System.out);
         System.out.println("Answer:\n" + coordinator.invoke(question));
     }
 
-    /** Wires the bot together. The data folder holds app.log and metrics.csv. */
+    /**
+     * Wires the bot together. The data folder holds app.log and metrics.csv.
+     *
+     * @param facts what the first MCP calls found out (see {@link FirstCalls#asFacts}), or "" for none
+     */
     static SupervisorAgent coordinator(
-        ChatModel model, Path dataFolder, ErrorCodeTools errorCodes, Settings settings, PrintStream steps
+        ChatModel model, Path dataFolder, ErrorCodeTools errorCodes, Settings settings, String facts, PrintStream steps
     ) throws IOException {
         StepPrinter printer = new StepPrinter(steps, model instanceof LoggingChatModel log ? log : null);
         Path logFile = dataFolder.resolve("app.log");
@@ -95,7 +103,7 @@ public final class SupportBot {
         LogAgent logAgent = AgenticServices.agentBuilder(LogAgent.class)
             .chatModel(model)
             .description(logAgentDescription)
-            .systemMessage(logAgentInstructions(settings))
+            .systemMessage(logAgentInstructions(settings) + facts)
             .chatMemoryProvider(agentMemory(settings.agentMemory()))
             .tools(logTools.toArray())
             .listener(printer)
@@ -113,7 +121,7 @@ public final class SupportBot {
                 You coordinate a support investigation. Ask each agent a short question in plain words.
                 When you have what you need, finish with a response that answers the user: the likely cause,
                 the evidence from the log, its error codes and the metrics, and what to do next.
-                """)
+                """ + facts)
             .maxAgentsInvocations(5)
             .responseStrategy(SupervisorResponseStrategy.SUMMARY)
             .build();

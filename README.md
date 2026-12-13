@@ -38,6 +38,22 @@ Each step is printed: lines starting `LLM` are the model's decisions and text, l
 
 Start reading at `SupportBot.coordinator`, which wires everything together.
 
+## First calls over MCP
+
+With `JTROUBLESHOOT_FIRST_CALLS=true`, Java makes a fixed list of MCP tool calls at the start of every run, before
+any LLM is called, and gives their results to the coordinator and the log agent as numbered facts. No LLM decides
+whether they happen. The list is `FirstCalls.calls`. Call 0, for now the only one, asks the official MCP time server
+(`uvx mcp-server-time`) for the current time, which an LLM cannot know, so the answer can say how long ago things
+happened. To add a step, such as a DQL query, add a `Call` with its MCP server's command, the tool and its arguments.
+Each server is started once as a child process, speaking MCP over stdin and stdout, and stopped when the list is done.
+
+```bash
+JTROUBLESHOOT_FIRST_CALLS=true ./bin/jtroubleshoot "Is orders-service still failing?"
+```
+
+It needs [uv](https://docs.astral.sh/uv/); the first run downloads the time server. `JTROUBLESHOOT_MCP_TIME_COMMAND`
+starts it another way.
+
 ## See the traffic
 
 `./compare-models.sh` asks several models the same question and logs every request and reply, including the raw HTTP,

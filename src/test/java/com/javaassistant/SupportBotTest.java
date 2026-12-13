@@ -62,7 +62,7 @@ class SupportBotTest {
 
         String answer;
         try (LoggingChatModel model = LoggingChatModel.wrap(scripted, ModelTrafficLog.open(logFile), "Test", "fake-model")) {
-            answer = SupportBot.coordinator(model, SAMPLES, errorCodes(), SupportBot.Settings.DEFAULT, new PrintStream(steps)).invoke("Why do requests fail?");
+            answer = SupportBot.coordinator(model, SAMPLES, errorCodes(), SupportBot.Settings.DEFAULT, "", new PrintStream(steps)).invoke("Why do requests fail?");
         }
 
         assertEquals("The pool is full.", answer);
@@ -103,7 +103,7 @@ class SupportBotTest {
             }
         };
         SupportBot.Settings settings = new SupportBot.Settings(agentMemory, true, false, false);
-        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), settings, new PrintStream(new ByteArrayOutputStream()))
+        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), settings, "", new PrintStream(new ByteArrayOutputStream()))
             .invoke("What is in the log?");
         return sizes;
     }
@@ -150,9 +150,33 @@ class SupportBotTest {
                 return ChatResponse.builder().aiMessage(replies.removeFirst()).build();
             }
         };
-        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), settings, new PrintStream(new ByteArrayOutputStream()))
+        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), settings, "", new PrintStream(new ByteArrayOutputStream()))
             .invoke("What is in the log?");
         return tools;
+    }
+
+    /** The facts from the first MCP calls go to the coordinator and to the log agent. */
+    @Test
+    void theFirstCallsFactsReachTheCoordinatorAndTheLogAgent() throws Exception {
+        String facts = "Facts Java gathered before you started, from MCP servers:\n0. current time: 11:40\n";
+        List<String> systemMessages = new ArrayList<>();
+        Deque<AiMessage> replies = new ArrayDeque<>(List.of(
+            AiMessage.from("{\"agentName\": \"logAgent\", \"arguments\": {\"logQuestion\": \"Any errors?\"}}"),
+            AiMessage.from("Three errors."),
+            AiMessage.from("{\"agentName\": \"done\", \"arguments\": {\"response\": \"Done.\"}}")
+        ));
+        ChatModel scripted = new ChatModel() {
+            @Override
+            public ChatResponse doChat(ChatRequest request) {
+                request.messages().stream().filter(SystemMessage.class::isInstance)
+                    .map(message -> ((SystemMessage) message).text()).forEach(systemMessages::add);
+                return ChatResponse.builder().aiMessage(replies.removeFirst()).build();
+            }
+        };
+        SupportBot.coordinator(scripted, SAMPLES, errorCodes(), SupportBot.Settings.DEFAULT, facts, new PrintStream(new ByteArrayOutputStream()))
+            .invoke("Is it still failing?");
+        assertTrue(systemMessages.getFirst().contains(facts), "coordinator: " + systemMessages.getFirst());
+        assertEquals(SupportBot.logAgentInstructions(SupportBot.Settings.DEFAULT) + facts, systemMessages.get(1));
     }
 
     /** E3b: with the catalogue, searchLogs says what each code it found means. */
